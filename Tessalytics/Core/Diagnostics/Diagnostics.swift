@@ -91,7 +91,7 @@ final class Diagnostics {
     // MARK: - Unlocking
 
     /// How many taps on the version number open the door.
-    static let tapsToUnlock = 5
+    nonisolated static let tapsToUnlock = 5
 
     func unlock() {
         isUnlocked = true

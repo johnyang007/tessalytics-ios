@@ -47,19 +47,6 @@ struct TessalyticsBackendClient: VehicleDataAPI, Sendable {
 
     // MARK: - Probing
 
-    /// Whether a server is a Tessalytics Backend.
-    ///
-    /// `/v1` is the discovery document and exists only here; TeslaMateApi answers
-    /// 404. Used to pick a client without asking the user which they configured.
-    static func detect(
-        baseURL: URL,
-        authentication: Authentication,
-        transport: any HTTPTransport = URLSession.shared
-    ) async -> BackendCapabilities? {
-        let client = TessalyticsBackendClient(baseURL: baseURL, authentication: authentication, transport: transport, timeout: 12)
-        return try? await client.capabilities()
-    }
-
     func capabilities() async throws -> BackendCapabilities {
         try await get("v1", as: BackendDiscoveryDTO.self).data
     }
@@ -279,20 +266,6 @@ struct TessalyticsBackendClient: VehicleDataAPI, Sendable {
                 return CoordinateDTO(latitude: pair[0], longitude: pair[1])
             }
         }
-    }
-
-    func connectionTest() async throws -> ConnectionTestResult {
-        let discovered = try await capabilities()
-        let vehicles = try await cars()
-        return ConnectionTestResult(
-            reachable: true,
-            authenticated: true,
-            compatible: true,
-            vehicleCount: vehicles.cars.count
-        )
-        // `discovered` is intentionally unused beyond proving the shape decoded;
-        // the caller fetches capabilities separately when it needs them.
-        _ = discovered
     }
 
     // MARK: - Transport

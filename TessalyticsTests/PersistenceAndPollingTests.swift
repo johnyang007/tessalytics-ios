@@ -99,7 +99,6 @@ final class PersistenceAndPollingTests: XCTestCase {
         await restored.start()
         XCTAssertTrue(restored.isDemoMode)
         XCTAssertEqual(restored.phase, .ready)
-        XCTAssertFalse(restored.hasOwnerCredentials)
 
         await restored.leaveDemoMode()
         XCTAssertFalse(restored.isDemoMode)

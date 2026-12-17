@@ -1,6 +1,20 @@
 import Foundation
 import SwiftData
 
+/// What a charge's row shows that only its detail knows.
+struct ChargePreview: Equatable, Sendable {
+    /// Power over the session, thinned for a thumbnail.
+    let power: [Double]
+    let peakPower: Double?
+    let kind: ChargeKind
+
+    init(_ detail: ChargeDetailDTO) {
+        power = detail.curvePoints(limit: 40).compactMap(\.power)
+        peakPower = detail.peakPower
+        kind = detail.kind
+    }
+}
+
 /// The small drawings the history rows carry: a drive's route and a charge's
 /// curve.
 ///
@@ -10,8 +24,9 @@ import SwiftData
 /// scrolled out and back recomputed all of it, because a recycled row runs its
 /// task again.
 ///
-/// So: computed once, off the main actor, and kept here by id. A row that returns
-/// to the screen costs a dictionary lookup.
+/// So: computed once, off the main actor, and kept here by the record's cache key,
+/// which names the server and the car as well as the drive — two cars both have a
+/// drive number 12. A row that returns to the screen costs a dictionary lookup.
 @MainActor
 final class HistoryPreviews {
     static let shared = HistoryPreviews()
@@ -20,37 +35,29 @@ final class HistoryPreviews {
     /// for a list nobody is looking at any more.
     private static let limit = 200
 
-    private var routes: [Int: [CoordinateDTO]] = [:]
-    private var routeOrder: [Int] = []
-    private var curves: [Int: [ChargeCurvePoint]] = [:]
-    private var curveOrder: [Int] = []
+    private var routes: [String: [CoordinateDTO]] = [:]
+    private var routeOrder: [String] = []
+    private var charges: [String: ChargePreview] = [:]
+    private var chargeOrder: [String] = []
 
     private init() {}
 
-    func route(driveID: Int) -> [CoordinateDTO]? { routes[driveID] }
+    func route(for key: String) -> [CoordinateDTO]? { routes[key] }
 
-    func store(route: [CoordinateDTO], driveID: Int) {
-        if routes.updateValue(route, forKey: driveID) == nil { routeOrder.append(driveID) }
+    func store(route: [CoordinateDTO], for key: String) {
+        if routes.updateValue(route, forKey: key) == nil { routeOrder.append(key) }
         while routeOrder.count > Self.limit {
             routes.removeValue(forKey: routeOrder.removeFirst())
         }
     }
 
-    func curve(chargeID: Int) -> [ChargeCurvePoint]? { curves[chargeID] }
+    func charge(for key: String) -> ChargePreview? { charges[key] }
 
-    func store(curve: [ChargeCurvePoint], chargeID: Int) {
-        if curves.updateValue(curve, forKey: chargeID) == nil { curveOrder.append(chargeID) }
-        while curveOrder.count > Self.limit {
-            curves.removeValue(forKey: curveOrder.removeFirst())
+    func store(charge: ChargePreview, for key: String) {
+        if charges.updateValue(charge, forKey: key) == nil { chargeOrder.append(key) }
+        while chargeOrder.count > Self.limit {
+            charges.removeValue(forKey: chargeOrder.removeFirst())
         }
-    }
-
-    /// Dropped when the vehicle changes: the ids belong to that vehicle's history.
-    func removeAll() {
-        routes.removeAll()
-        routeOrder.removeAll()
-        curves.removeAll()
-        curveOrder.removeAll()
     }
 
     /// A drive's route from an undecoded payload, decoded and reduced away from

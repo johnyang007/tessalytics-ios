@@ -58,6 +58,6 @@ From a device on the intended network:
 1. `/api/ping` should return success without application authentication when configured that way.
 2. `/v1/vehicles` should reject missing or wrong proxy credentials.
 3. `/v1/vehicles` should succeed with the intended credentials.
-4. The backend's forwarded command and wake-up routes should remain disabled; Tessalytics never calls them. Optional direct controls use a separate Owner API connection.
+4. The backend's forwarded command and wake-up routes should remain disabled; Tessalytics never calls them.
 
 Enter only the protected backend base URL in Tessalytics onboarding — not TeslaMate's port 4000 or Grafana's port 3000. Do not place deployment-specific values in this repository.

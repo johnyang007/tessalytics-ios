@@ -129,10 +129,6 @@ struct WebSessionSummary: Identifiable, Equatable, Sendable {
     let lastSeenAt: Date?
     let address: String?
 
-    var isExpired: Bool {
-        guard let expiresAt else { return false }
-        return expiresAt < Date()
-    }
 }
 
 /// The device-owner check in front of an approval.
@@ -145,11 +141,11 @@ enum WebPairingAuthorization {
     @MainActor
     static func request(browser: String) async -> Bool {
         let context = LAContext()
-        context.localizedCancelTitle = "Cancel"
+        context.localizedCancelTitle = AppText.string("Cancel")
         do {
             return try await context.evaluatePolicy(
                 .deviceOwnerAuthentication,
-                localizedReason: "Confirm read-only access for \(browser)."
+                localizedReason: AppText.format("Confirm read-only access for %@.", browser)
             )
         } catch {
             return false

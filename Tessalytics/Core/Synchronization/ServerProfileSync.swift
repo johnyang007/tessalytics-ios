@@ -52,8 +52,11 @@ protocol UbiquitousStore: AnyObject {
 }
 
 extension NSUbiquitousKeyValueStore: UbiquitousStore {
+    /// Through the method that takes any object. Foundation's own for `Data` has
+    /// this exact signature, so calling it from here called this one, for ever,
+    /// and adding a server ended the app.
     func set(_ data: Data?, forKey key: String) {
-        if let data { set(data, forKey: key) as Void } else { removeObject(forKey: key) }
+        if let data { set(data as Any?, forKey: key) } else { removeObject(forKey: key) }
     }
 }
 

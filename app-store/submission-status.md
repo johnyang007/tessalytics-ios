@@ -1,5 +1,7 @@
 # App Store Connect handoff
 
+> Historical: this is the original project's 1.1.0 record. Nothing for 2.0 has been uploaded or submitted.
+
 Status captured on August 19, 2026 for app `6803221525`.
 
 ## Completed through the App Store Connect API

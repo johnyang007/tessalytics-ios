@@ -1,156 +1,128 @@
+import ImageIO
+import UIKit
+import UniformTypeIdentifiers
 import XCTest
 
-/// Captures the App Store screenshot set from generated demo data.
+/// Takes the pictures for the README and the App Store, from the demo.
 ///
-/// A UI test rather than a manual pass: the set has to be re-taken for every
-/// device class Apple requires and every time the screens change, and the last
-/// set went five versions stale because taking it was a chore. It also runs on any
-/// simulator without an interactive session, which is what makes the iPad set
-/// possible at all.
+/// A test rather than a manual pass: the set has to be taken again for every
+/// device class and every time the pages change. Demo data is deliberate, because
+/// the pictures are published and a real car's addresses must never be in them.
 ///
-/// Demo mode is deliberate. These images are published, and the real vehicle's
-/// addresses, geofences and VIN must never be in them.
-///
-/// Skipped unless `TESSALYTICS_SCREENSHOT_DIR` is set, so a normal test run is
-/// unaffected:
-///
-///     TEST_RUNNER_TESSALYTICS_SCREENSHOT_DIR=/path/out xcodebuild test \
-///       -only-testing:TessalyticsUITests/ScreenshotCaptureTests ...
+/// Skipped unless `TESSALYTICS_SCREENSHOT_DIR` is set, so a normal run is
+/// unaffected. `.github/workflows/screenshots.yml` sets it.
 @MainActor
 final class ScreenshotCaptureTests: XCTestCase {
-    private var directory: URL!
-
-    override func setUpWithError() throws {
-        continueAfterFailure = false
+    private func directory() throws -> URL {
         guard let path = ProcessInfo.processInfo.environment["TESSALYTICS_SCREENSHOT_DIR"], !path.isEmpty else {
-            throw XCTSkip("Set TESSALYTICS_SCREENSHOT_DIR to capture the screenshot set.")
+            throw XCTSkip("Set TESSALYTICS_SCREENSHOT_DIR to take the pictures.")
         }
-        directory = URL(fileURLWithPath: path, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = URL(fileURLWithPath: path, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        XCUIDevice.shared.orientation = UIDevice.current.userInterfaceIdiom == .pad ? .landscapeLeft : .portrait
+        return url
     }
 
-    func testCaptureAppStoreSet() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-demo"]
-        app.launch()
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
-        XCTAssertTrue(app.otherElements["dashboard-screen"].waitForExistence(timeout: 20))
-        // The hero animates its ring in; capture after it settles.
-        sleep(3)
-        try capture(named: "01-status")
+    func testTheVehiclePage() throws {
+        let directory = try directory()
+        var app = launchDemo()
+        expect("parked-hero-card", in: app)
+        try capture("parked", in: directory)
 
-        try openFromHome(app, card: "Places", as: "02-places")
-        try openFromHome(app, card: "Battery", as: "03-battery")
+        app = launchDemo("-ui-demo-charging")
+        expect("charge-forecast-chart", in: app)
+        try capture("charging", in: directory)
 
-        // Scoped to the tab bar: "Analysis" also labels a quick-link tile on the
-        // dashboard, and an unscoped query matches both.
-        tab(app, "Analysis").tap()
-        XCTAssertTrue(app.staticTexts["Reporting period"].waitForExistence(timeout: 10))
-        sleep(2)
-        try capture(named: "04-analysis")
+        app = launchDemo("-ui-demo-driving")
+        expect("hero-live-map", in: app)
+        try capture("driving", in: directory, settling: 6)
 
-        tab(app, "Activity").tap()
-        sleep(2)
-        try capture(named: "05-activity")
+        expect("hero-live-map", in: app).tap()
+        expect("live-map-readout", in: app)
+        try capture("live-map", in: directory, settling: 8)
     }
 
-    /// The screens the App Store set does not cover, for the README.
-    ///
-    /// Separate from the store set because these are documentation rather than
-    /// marketing: the store wants five polished screens, and a README wants to
-    /// show what the app actually does.
-    func testCaptureDocumentationSet() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-ui-demo"]
-        app.launch()
-        XCTAssertTrue(app.otherElements["dashboard-screen"].waitForExistence(timeout: 20))
-        sleep(3)
+    func testTheLists() throws {
+        let directory = try directory()
+        let app = launchActivity()
+        XCTAssertTrue(first("drive-card-", in: app).waitForExistence(timeout: 10))
+        try capture("drives", in: directory, settling: 5)
 
-        // The car's own settings, and the pack its VIN identifies.
-        app.descendants(matching: .any)["vehicle-snapshot-identity"].firstMatch.tap()
-        XCTAssertTrue(app.otherElements["vehicle-settings-screen"].waitForExistence(timeout: 10))
-        sleep(1)
-        try capture(named: "06-vehicle-settings")
+        if !isPad { first("drive-card-", in: app).tap() }
+        expect("drive-route-map", in: app, timeout: 15)
+        try capture("drive-detail", in: directory, settling: 6)
+        if !isPad { goBack(in: app) }
 
-        app.descendants(matching: .any)["vehicle-settings-rating"].firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["specification-capacity-field"].waitForExistence(timeout: 10))
-        sleep(1)
-        try capture(named: "07-vehicle-rating-vin")
-        back(app)
+        expect("segment-charges", in: app).tap()
+        XCTAssertTrue(first("charge-card-", in: app).waitForExistence(timeout: 10))
+        try capture("charges", in: directory)
 
-        // Every version the car has run, and how long it ran it.
-        app.descendants(matching: .any)["vehicle-settings-software"].firstMatch.tap()
-        XCTAssertTrue(app.descendants(matching: .any)["software-version-timeline"].waitForExistence(timeout: 10))
-        sleep(2)
-        try capture(named: "08-software-timeline")
-        back(app)
-        back(app)
-
-        // The tyres, with the car's own warnings.
-        tab(app, "Status").tap()
-        app.descendants(matching: .any)["vehicle-snapshot-tyres"].firstMatch.tap()
-        XCTAssertTrue(app.otherElements["tyre-pressure-screen"].waitForExistence(timeout: 10))
-        sleep(1)
-        try capture(named: "09-tyres")
-        back(app)
-
-        // Achievements.
-        tab(app, "Settings").tap()
-        let achievements = app.descendants(matching: .any)["settings-achievements"].firstMatch
-        for _ in 0..<8 where !achievements.exists || !achievements.isHittable { app.swipeUp() }
-        achievements.tap()
-        XCTAssertTrue(app.otherElements["achievements-screen"].waitForExistence(timeout: 10))
-        sleep(1)
-        try capture(named: "10-achievements")
+        if !isPad { first("charge-card-", in: app).tap() }
+        XCTAssertTrue(first("telemetry-chart-", in: app).waitForExistence(timeout: 15))
+        try capture("charge-detail", in: directory)
     }
 
-    private func back(_ app: XCUIApplication) {
-        app.navigationBars.buttons.firstMatch.tap()
-        sleep(1)
+    func testTheInsights() throws {
+        let directory = try directory()
+        var app = launchInsights()
+        expect("segment-year", in: app).tap()
+        try capture("insights", in: directory, settling: 8)
+
+        expect("footprint-card", in: app).tap()
+        expect("footprint-screen", in: app)
+        if !isPad { expect("map-drawer", in: app).tap() }
+        try capture("footprint", in: directory, settling: 8)
+        expect("footprint-close", in: app).tap()
+
+        scroll(to: "battery-health-card", in: app).tap()
+        expect("battery-health-screen", in: app)
+        try capture("battery", in: directory)
+
+        // Launched again rather than sent back: an iPad on its side keeps the
+        // sidebar open, and the first button in a navigation bar is then the one
+        // that hides the sidebar, not the one that goes back.
+        app = launchInsights()
+        expect("segment-year", in: app).tap()
+        scroll(to: "charging-ledger-card", in: app).tap()
+        expect("charging-ledger-screen", in: app)
+        try capture("ledger", in: directory)
     }
 
-    /// Opens a navigable card from the dashboard, captures it, and comes back.
-    private func openFromHome(_ app: XCUIApplication, card: String, as name: String) throws {
-        tab(app, "Status").tap()
-        let target = app.staticTexts[card]
-        for _ in 0..<12 where !target.isHittable {
-            app.swipeUp()
-        }
-        guard target.isHittable else {
-            XCTFail("Could not reach the \(card) card")
-            return
-        }
-        target.tap()
-        sleep(3)
-        try capture(named: name)
-        // Back to the top, so the next search starts from a known position.
-        if app.navigationBars.buttons.firstMatch.exists {
-            app.navigationBars.buttons.firstMatch.tap()
-            sleep(1)
-        }
-    }
-
-    /// The tab bar's own button, which on iPad is a sidebar item instead.
-    private func tab(_ app: XCUIApplication, _ name: String) -> XCUIElement {
-        let inTabBar = app.tabBars.buttons[name]
-        if inTabBar.exists { return inTabBar }
-        return app.buttons.matching(identifier: name).firstMatch
-    }
-
-    /// Writes the full-screen image at the device's native resolution.
-    private func capture(named name: String) throws {
-        let image = XCUIScreen.main.screenshot().image
-        guard let data = image.pngData() else {
-            XCTFail("Could not encode \(name)")
-            return
-        }
-        let url = directory.appendingPathComponent("\(name).png")
-        try data.write(to: url)
-
-        // Also attach it, so a failed run still shows what it saw.
-        let attachment = XCTAttachment(image: image)
+    /// Writes the whole screen at the device's own resolution. `settling` is how
+    /// long a map is given to fetch its tiles.
+    private func capture(_ name: String, in directory: URL, settling: TimeInterval = 2) throws {
+        RunLoop.current.run(until: Date().addingTimeInterval(settling))
+        let screenshot = XCUIScreen.main.screenshot()
+        try uprightPNG(screenshot.image).write(to: directory.appendingPathComponent("\(name).png"))
+        let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+    }
+
+    /// Drawn again the right way up: a landscape screenshot is the portrait pixels
+    /// and a note to turn them, and a PNG does not keep the note.
+    ///
+    /// Written through a bitmap with no alpha channel, which App Store Connect
+    /// refuses. An opaque `UIGraphicsImageRenderer` still writes one.
+    private func uprightPNG(_ image: UIImage) throws -> Data {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = image.scale
+        format.opaque = true
+        let upright = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in image.draw(at: .zero) }
+        let source = try XCTUnwrap(upright.cgImage)
+        let bitmap = try XCTUnwrap(CGContext(
+            data: nil, width: source.width, height: source.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB)),
+            bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        bitmap.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
+        let data = NSMutableData()
+        let file = try XCTUnwrap(CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(file, try XCTUnwrap(bitmap.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(file))
+        return data as Data
     }
 }

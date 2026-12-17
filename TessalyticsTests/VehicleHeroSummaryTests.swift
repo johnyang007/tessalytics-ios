@@ -51,19 +51,17 @@ final class VehicleHeroSummaryTests: XCTestCase {
         _ status: VehicleStatus,
         placeName: String? = nil
     ) -> VehicleHeroSummary {
-        VehicleHeroSummary(status: status, units: .metricDefaults, placeName: placeName)
+        VehicleHeroSummary(status: status, placeName: placeName)
     }
 
-    func testAMovingCarLeadsWithItsSpeed() {
-        XCTAssertEqual(summary(status()).headline, "Driving · 63 km/h")
+    func testAMovingCarIsDriving() {
+        XCTAssertEqual(summary(status()).stateNoun, "Driving")
     }
 
     func testACarAtARedLightSaysItIsStopped() {
-        // "Driving · 0 km/h" reads as a screen that has frozen.
+        // "Driving" at 0 km/h reads as a screen that has frozen.
         let stopped = summary(status(speed: 0))
-        XCTAssertEqual(stopped.headline, "Stopped")
         XCTAssertEqual(stopped.stateNoun, "Stopped")
-        XCTAssertTrue(stopped.isNotable, "It still gets the loud line: the journey has not ended")
         XCTAssertTrue(stopped.isStoppedInDrive)
     }
 
@@ -100,25 +98,24 @@ final class VehicleHeroSummaryTests: XCTestCase {
         // something this line is allowed to say.
         let parked = summary(status(state: "online", shift: "P", speed: 0, geofence: "Home"))
         XCTAssertNil(parked.placeText, "A geofence is not a fallback")
-        XCTAssertEqual(parked.headline, "Parked")
+        XCTAssertEqual(parked.stateNoun, "Parked")
     }
 
     func testAParkedCarShowsTheAddressItIsActuallyAt() {
         let parked = summary(status(state: "online", shift: "P", speed: 0), placeName: "12 Crystal Drive")
-        XCTAssertEqual(parked.headline, "12 Crystal Drive")
+        XCTAssertEqual(parked.placeText, "12 Crystal Drive")
         XCTAssertEqual(parked.stateNoun, "Parked")
-        XCTAssertFalse(parked.isNotable)
     }
 
     func testAParkedCarThatKnowsNothingSaysSoRatherThanGuessing() {
         let parked = summary(status(state: "online", shift: "P", speed: 0))
-        XCTAssertEqual(parked.headline, "Parked")
+        XCTAssertEqual(parked.stateNoun, "Parked")
         XCTAssertNil(parked.placeText)
     }
 
     func testReversingOutranksTheSpeed() {
-        XCTAssertEqual(summary(status(shift: "R", speed: 4)).headline, "Reversing")
-        XCTAssertEqual(summary(status(shift: "N", speed: 0)).headline, "In neutral")
+        XCTAssertEqual(summary(status(shift: "R", speed: 4)).stateNoun, "Reversing")
+        XCTAssertEqual(summary(status(shift: "N", speed: 0)).stateNoun, "In neutral")
     }
 
     func testTheSelfDrivingReadingIsCarriedOnlyWhenTheServerReportsIt() {

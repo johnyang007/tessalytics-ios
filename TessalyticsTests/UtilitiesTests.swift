@@ -40,13 +40,6 @@ final class UtilitiesTests: XCTestCase {
         XCTAssertTrue(simplified.contains(points[2])); XCTAssertLessThan(simplified.count, points.count)
     }
 
-    func testTrapezoidalIntegrationHandlesIrregularIntervalsAndGaps() throws {
-        let start = Date(timeIntervalSince1970: 0)
-        let samples = [(start, 2.0), (start.addingTimeInterval(1800), 4.0), (start.addingTimeInterval(3600), 2.0)]
-        XCTAssertEqual(try XCTUnwrap(AnalyticsService().integratedEnergy(samples: samples, maximumGap: 2000)), 3, accuracy: 0.0001)
-        XCTAssertNil(AnalyticsService().integratedEnergy(samples: samples, maximumGap: 60))
-    }
-
     func testSecretRedaction() {
         let output = SecretRedactor.redact("Authorization: Bearer abc token=xyz password=hunter2 ABCDEFGHJKLMNPRST 37.77490, -122.41940")
         XCTAssertFalse(output.contains("abc")); XCTAssertFalse(output.contains("xyz")); XCTAssertFalse(output.contains("hunter2")); XCTAssertFalse(output.contains("ABCDEFGH")); XCTAssertFalse(output.contains("37.77490"))
@@ -60,163 +53,52 @@ final class UtilitiesTests: XCTestCase {
         draft.serverURL = "http://192.168.1.2"; draft.allowsLocalHTTP = true; XCTAssertNoThrow(try draft.profile())
     }
 
-    func testAnalyticsDashboardBuildsSourceBackedChartsAndComparisons() throws {
-        let calendar = Calendar(identifier: .gregorian)
-        let now = Date(timeIntervalSince1970: 1_725_000_000)
-        let samples = DemoAnalyticsFactory.samples(now: now, calendar: calendar)
-        let window = AnalyticsTimeWindow.resolve(
-            period: .thirtyDays,
-            customStart: now.addingTimeInterval(-30 * 86_400),
-            customEnd: now,
-            now: now,
-            calendar: calendar
-        )
-
-        let dashboard = AnalyticsDashboardBuilder(calendar: calendar).make(
-            drives: samples.drives,
-            charges: samples.charges,
-            window: window
-        )
-
-        XCTAssertGreaterThan(dashboard.coverage.drives, 20)
-        XCTAssertGreaterThanOrEqual(dashboard.coverage.charges, 12)
-        XCTAssertEqual(dashboard.coverage.drives, dashboard.summary.driveCount)
-        XCTAssertGreaterThan(dashboard.dailyDriving.count, 8)
-        XCTAssertGreaterThan(dashboard.dailyCharging.count, 8)
-        XCTAssertGreaterThanOrEqual(dashboard.chargeRelationships.count, 12)
-        XCTAssertEqual(dashboard.weekdayActivity.count, 7)
-        XCTAssertEqual(dashboard.timeOfDayMix.count, 4)
-        XCTAssertNotNil(dashboard.previousSummary)
-        XCTAssertGreaterThan(try XCTUnwrap(dashboard.summary.distance), 0)
-        XCTAssertGreaterThan(try XCTUnwrap(dashboard.summary.chargingEnergy), 0)
-    }
-
-    func testAnalyticsCustomWindowUsesAnEqualPrecedingComparisonRange() throws {
-        let calendar = Calendar(identifier: .gregorian)
-        let start = Date(timeIntervalSince1970: 1_720_000_000)
-        let end = start.addingTimeInterval(9 * 86_400)
-        let window = AnalyticsTimeWindow.resolve(
-            period: .custom,
-            customStart: start,
-            customEnd: end,
-            now: end,
-            calendar: calendar
-        )
-
-        let current = try XCTUnwrap(window.current)
-        let previous = try XCTUnwrap(window.previous)
-        XCTAssertEqual(current.upperBound.timeIntervalSince(current.lowerBound), previous.upperBound.timeIntervalSince(previous.lowerBound), accuracy: 0.001)
-        XCTAssertEqual(previous.upperBound, current.lowerBound)
-    }
-
-    func testVehicleHeroPrioritizesParkedContextBatteryRangeAndSecurity() {
-        let status = makeHeroStatus()
-        let summary = VehicleHeroSummary(
-            status: status,
-            units: UnitsDTO(unitOfLength: "mi", unitOfPressure: "psi", unitOfTemperature: "C")
-        )
-
+    func testAParkedCarIsSummedUpByItsStateAndItsCharge() {
+        let summary = VehicleHeroSummary(status: makeHeroStatus())
         XCTAssertEqual(summary.activity, .parked)
-        XCTAssertFalse(summary.isNotable, "Parked is the normal case and is not announced")
-        // No resolved place was supplied, and the server's geofence is not a
-        // fallback — it names where a drive last ended, not where the car is.
-        XCTAssertEqual(summary.headline, "Parked")
+        XCTAssertEqual(summary.stateNoun, "Parked")
         XCTAssertEqual(summary.batteryText, "78")
-        XCTAssertEqual(summary.rangeValue, "238.00", "Two decimals, whether or not the value has any")
-        XCTAssertEqual(summary.rangeLabel, "mi estimated range")
-        XCTAssertEqual(summary.security.text, "Locked")
-        XCTAssertEqual(summary.climateText, "Cabin 21.5°C")
         XCTAssertEqual(summary.batteryFraction, 0.78)
-        XCTAssertNil(summary.charging)
     }
 
-    func testVehicleHeroSurfacesChargingProgressAndETA() throws {
-        let status = makeHeroStatus(
+    func testAChargingCarCarriesItsLimit() {
+        let summary = VehicleHeroSummary(status: makeHeroStatus(
             batteryLevel: 45,
             pluggedIn: true,
             chargingState: "Charging",
             chargerPower: 7,
             timeToFullCharge: 1.5
-        )
-        let summary = VehicleHeroSummary(status: status, units: UnitsDTO(unitOfLength: "km", unitOfPressure: "bar", unitOfTemperature: "C"))
-
+        ))
         XCTAssertEqual(summary.activity, .charging)
-        XCTAssertEqual(summary.headline, "Charging · 7 kW")
-        XCTAssertEqual(try XCTUnwrap(summary.charging).progress, 45.0 / 80.0, accuracy: 0.001)
-        XCTAssertTrue(try XCTUnwrap(summary.charging).detail.contains("remaining"))
-        XCTAssertEqual(try XCTUnwrap(summary.charging).limitText, "45% → 80%")
+        XCTAssertEqual(summary.stateNoun, "Charging")
+        XCTAssertEqual(summary.chargeLimitFraction, 0.8)
     }
 
-    func testVehicleHeroPrioritizesDrivingSpeedAndOpenAccessWarning() {
-        let status = makeHeroStatus(state: "driving", shiftState: "D", speed: 42, locked: false, doorsOpen: true)
-        let summary = VehicleHeroSummary(status: status, units: UnitsDTO(unitOfLength: "mi", unitOfPressure: "psi", unitOfTemperature: "F"))
-
-        XCTAssertEqual(summary.activity, .driving)
-        XCTAssertEqual(summary.headline, "Driving · 42 mph")
-        XCTAssertEqual(summary.security.text, "Open access")
-        XCTAssertTrue(summary.security.needsAttention)
-        XCTAssertEqual(summary.climateText, "Cabin 21.5°F")
-    }
-
-    func testIntelligenceBuildsTransparentForecastsFromHistory() throws {
-        let calendar = Calendar(identifier: .gregorian)
-        let now = Date(timeIntervalSince1970: 1_725_000_000)
-        let samples = DemoAnalyticsFactory.samples(now: now, calendar: calendar)
-        let result = VehicleIntelligenceEngine(calendar: calendar).make(
-            drives: samples.drives,
-            charges: samples.charges,
-            status: nil,
-            distanceUnit: "km",
-            now: now
-        )
-
-        XCTAssertEqual(result.forecasts.count, 4)
-        XCTAssertEqual(result.distanceSeries.filter { $0.series == .observed }.count, 14)
-        XCTAssertEqual(result.distanceSeries.filter { $0.series == .forecast }.count, 7)
-        XCTAssertGreaterThan(try XCTUnwrap(result.forecasts.first { $0.kind == .weeklyDistance }?.value), 0)
-        XCTAssertGreaterThan(try XCTUnwrap(result.forecasts.first { $0.kind == .monthlyChargingCost }?.value), 0)
-        XCTAssertGreaterThan(try XCTUnwrap(result.forecasts.first { $0.kind == .typicalEfficiency }?.value), 0)
-        XCTAssertGreaterThan(try XCTUnwrap(result.forecasts.first { $0.kind == .nextCharge }?.date), now)
-        XCTAssertEqual(result.confidence, .high)
-    }
-
-    func testIntelligenceDetectsEfficiencyAndChargingCostChanges() {
-        let now = Date(timeIntervalSince1970: 1_725_000_000)
-        let drives = (0..<32).map { index in
-            AnalyticsDriveSample(
-                id: index,
-                date: now.addingTimeInterval(Double(index - 31) * 86_400),
-                distance: 20,
-                durationMinutes: 35,
-                energy: 4,
-                efficiency: index >= 24 ? 210 : 150,
-                destination: "Office"
-            )
+    func testAPluggedInCarSaysWhetherItHasFinished() {
+        func noun(_ state: String) -> String {
+            VehicleHeroSummary(status: makeHeroStatus(pluggedIn: true, chargingState: state)).stateNoun
         }
-        let charges = (0..<16).map { index in
-            let isRecent = index >= 8
-            let daysAgo = isRecent ? (15 - index) * 3 : 31 + (7 - index) * 3
-            return AnalyticsChargeSample(
-                id: index,
-                date: now.addingTimeInterval(-Double(daysAgo) * 86_400),
-                energy: 20,
-                cost: isRecent ? 8 : 3,
-                durationMinutes: 90,
-                location: isRecent ? "Fast charger" : "Home"
-            )
-        }
+        XCTAssertEqual(noun("Complete"), "Charge complete")
+        XCTAssertEqual(noun("Stopped"), "Plugged in")
+    }
 
-        let result = VehicleIntelligenceEngine().make(
-            drives: drives,
-            charges: charges,
-            status: nil,
-            distanceUnit: "km",
-            now: now
-        )
-        let IDs = Set(result.insights.map(\.id))
-        XCTAssertTrue(IDs.contains("efficiency-change"))
-        XCTAssertTrue(IDs.contains("charging-cost-change"))
-        XCTAssertTrue(IDs.contains("charging-location-savings"))
+    func testIntelligenceNoticesWhenEnergyUseRises() {
+        func drives(recentEfficiency: Double) -> [AnalyticsDriveSample] {
+            (0..<32).map { index in
+                AnalyticsDriveSample(
+                    id: index,
+                    date: Date(timeIntervalSince1970: 1_725_000_000 + Double(index) * 86_400),
+                    distance: 20,
+                    durationMinutes: 35,
+                    energy: 4,
+                    efficiency: index >= 24 ? recentEfficiency : 150,
+                    destination: "Office"
+                )
+            }
+        }
+        let engine = VehicleIntelligenceEngine()
+        XCTAssertEqual(engine.insights(drives: drives(recentEfficiency: 210), status: nil).map(\.id), ["efficiency-change"])
+        XCTAssertTrue(engine.insights(drives: drives(recentEfficiency: 155), status: nil).isEmpty)
     }
 
     func testNotificationPlannerCreatesStatusAndAnomalyAlerts() {
@@ -236,8 +118,9 @@ final class UtilitiesTests: XCTestCase {
             updateAvailable: true
         )
         let planner = IntelligenceNotificationPlanner()
-        let lowBattery = planner.statusNotifications(status: lowBatteryStatus, vehicleName: "Nova", preferences: preferences)
-        XCTAssertEqual(Set(lowBattery.map(\.id)), ["tessalytics.low-battery", "tessalytics.software-update"])
+        let scope = VehicleNotificationScope(serverID: UUID(), carID: 7)
+        let lowBattery = planner.statusNotifications(status: lowBatteryStatus, scope: scope, vehicleName: "Nova", preferences: preferences)
+        XCTAssertEqual(Set(lowBattery.map(\.id)), [scope.identifier("low-battery"), scope.identifier("software-update")])
 
         let chargingStatus = makeStatus(
             batteryLevel: 45,
@@ -246,19 +129,17 @@ final class UtilitiesTests: XCTestCase {
             timeToFullCharge: 1.5,
             updateAvailable: false
         )
-        let charging = planner.statusNotifications(status: chargingStatus, vehicleName: "Nova", preferences: preferences)
-        XCTAssertEqual(charging.map(\.id), ["tessalytics.charge-complete"])
+        let charging = planner.statusNotifications(status: chargingStatus, scope: scope, vehicleName: "Nova", preferences: preferences)
+        XCTAssertEqual(charging.map(\.id), [scope.identifier("charge-complete")])
         XCTAssertEqual(charging.first?.delay, 5_400)
 
         let insight = VehicleInsight(
             id: "efficiency-change",
             title: "Energy use is trending higher",
             message: "Recent consumption is elevated.",
-            recommendation: "Check tire pressure.",
-            symbol: "bolt.fill",
             severity: .warning
         )
-        XCTAssertEqual(planner.insightNotifications(insights: [insight], vehicleName: "Nova", preferences: preferences).count, 1)
+        XCTAssertEqual(planner.insightNotifications(insights: [insight], scope: scope, vehicleName: "Nova", preferences: preferences).count, 1)
     }
 
     /// The planner tests above all passed while the feature delivered nothing:
@@ -325,25 +206,6 @@ final class UtilitiesTests: XCTestCase {
             ),
             tpmsDetails: nil
         )
-    }
-
-    /// Driving and charging are the states worth announcing, and only those.
-    func testMotionAndChargingAreTheOnlyNotableStates() {
-        let units = UnitsDTO(unitOfLength: "mi", unitOfPressure: "psi", unitOfTemperature: "C")
-
-        let driving = VehicleHeroSummary(
-            status: makeHeroStatus(state: "driving", shiftState: "D", speed: 45),
-            units: units
-        )
-        XCTAssertTrue(driving.isNotable)
-        XCTAssertEqual(driving.headline, "Driving · 45 mph")
-
-        let charging = VehicleHeroSummary(
-            status: makeHeroStatus(state: "online", pluggedIn: true, chargingState: "Charging", chargerPower: 62),
-            units: units
-        )
-        XCTAssertTrue(charging.isNotable)
-        XCTAssertEqual(charging.headline, "Charging · 62 kW")
     }
 
     private func makeHeroStatus(

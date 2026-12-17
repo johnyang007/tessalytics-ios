@@ -68,27 +68,21 @@ final class OfflineTelemetryTests: XCTestCase {
         XCTAssertEqual(range.label, "rated range")
     }
 
-    func testLockStateIsReportedAsUnknownWhileAsleep() throws {
+    func testASleepingCarKeepsItsChargeAndClaimsNothingAboutItsLock() throws {
         let payload = try decodeOfflineStatus()
-        let summary = VehicleHeroSummary(status: payload.status, units: payload.units)
-        XCTAssertEqual(summary.security.text, "Lock state unknown")
-        XCTAssertFalse(summary.security.needsAttention)
+        let summary = VehicleHeroSummary(status: payload.status)
         XCTAssertEqual(summary.stateNoun, "Offline")
-        // A car is offline or asleep almost all the time, so the hero leads with
-        // where it is rather than spending its loudest line on the least
-        // surprising fact. The state noun stays for accessibility.
-        XCTAssertFalse(summary.isNotable)
         // Where it is comes from a geocoded coordinate, and this summary was
         // built without one: the server's geofence is the last place a drive
         // ended inside one, which for a car parked anywhere else is an address
         // it left days ago.
-        XCTAssertEqual(summary.headline, "Last seen")
         XCTAssertNil(summary.placeText)
         // The battery level itself survives the last poll and stays trustworthy.
         XCTAssertEqual(summary.batteryText, "80")
-        // Two decimals: the server reports them, and rounding them off made a
-        // range that was visibly falling look like one that was stuck.
-        XCTAssertEqual(summary.rangeValue, "263.38")
+
+        let readings = VehicleReadings(status: payload.status, lastAwake: nil, lastAwakeAt: nil, units: payload.units)
+        XCTAssertEqual(readings.chips.first?.text, "Lock state unknown")
+        XCTAssertEqual(readings.chips.first?.tone, .neutral)
     }
 
     func testAwakeCarStillReportsAnUnlockedDoorHonestly() throws {
@@ -109,9 +103,9 @@ final class OfflineTelemetryTests: XCTestCase {
             tpmsDetails: payload.status.tpmsDetails
         )
         XCTAssertTrue(awake.reportsLiveTelemetry)
-        let summary = VehicleHeroSummary(status: awake, units: payload.units)
-        XCTAssertEqual(summary.security.text, "Unlocked")
-        XCTAssertTrue(summary.security.needsAttention)
+        let readings = VehicleReadings(status: awake, lastAwake: nil, lastAwakeAt: nil, units: payload.units)
+        XCTAssertEqual(readings.chips.first?.text, "Unlocked")
+        XCTAssertEqual(readings.chips.first?.tone, .alert)
     }
 
     func testZeroValuedChargingAndTyreFieldsAreTreatedAsMissing() throws {

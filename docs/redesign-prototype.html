@@ -1,0 +1,2195 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Tessalytics 2.0 — 交互式界面原型 (Flighty × Tessie 风格)</title>
+<style>
+  :root {
+    --canvas: #000000;
+    --surface: #121316;
+    --surface-2: #1b1d22;
+    --surface-3: #252830;
+    --glass: rgba(20, 22, 27, 0.78);
+    --hairline: rgba(255, 255, 255, 0.08);
+    --hairline-strong: rgba(255, 255, 255, 0.16);
+    --text-1: #f8fafc;
+    --text-2: #94a3b8;
+    --text-3: #8491a5;
+    --green: #30d158;
+    --green-soft: rgba(48, 209, 88, 0.14);
+    --blue: #38bdf8;
+    --blue-deep: #0a84ff;
+    --blue-soft: rgba(56, 189, 248, 0.14);
+    --amber: #ff9f0a;
+    --amber-soft: rgba(255, 159, 10, 0.15);
+    --red: #FF5147;
+    --green-text: #30d158;
+    --blue-text: #38bdf8;
+    --amber-text: #ff9f0a;
+    --red-text: #FF5147;
+    --red-soft: rgba(255, 69, 58, 0.15);
+    --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    --page-bg: radial-gradient(circle at 20% 10%, #141b29 0%, #07080b 60%);
+    --map-bg: #0b0e14;
+    --map-road: rgba(148, 163, 184, 0.12);
+    --map-water: #0d1726;
+  }
+
+  [data-theme="light"] {
+    --canvas: #f4f5f7;
+    --surface: #ffffff;
+    --surface-2: #eef1f5;
+    --surface-3: #e2e8f0;
+    --glass: rgba(255, 255, 255, 0.84);
+    --hairline: rgba(15, 23, 42, 0.08);
+    --hairline-strong: rgba(15, 23, 42, 0.15);
+    --text-1: #0f172a;
+    --text-2: #475569;
+    --text-3: #586779;
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.12);
+    --blue: #0284c7;
+    --blue-deep: #0369a1;
+    --blue-soft: rgba(2, 132, 199, 0.12);
+    --amber: #d97706;
+    --amber-soft: rgba(217, 119, 6, 0.12);
+    --red: #dc2626;
+    --green-text: #166534;
+    --blue-text: #0369a1;
+    --amber-text: #92400e;
+    --red-text: #b91c1c;
+    --red-soft: rgba(220, 38, 38, 0.12);
+    --shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+    --page-bg: radial-gradient(circle at 20% 10%, #e2e8f0 0%, #cbd5e1 100%);
+    --map-bg: #e9eef5;
+    --map-road: rgba(71, 85, 105, 0.14);
+    --map-water: #d7e7f7;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+    background: var(--page-bg);
+    color: var(--text-1);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px 20px;
+    gap: 36px;
+    transition: background 0.35s ease;
+  }
+
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* 左侧控制台 */
+  .studio-panel {
+    width: 340px;
+    background: var(--glass);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 24px;
+    padding: 24px;
+    box-shadow: var(--shadow);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .studio-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--blue-text);
+    background: var(--blue-soft);
+    padding: 5px 10px;
+    border-radius: 999px;
+    width: fit-content;
+  }
+
+  .studio-title {
+    font-size: 22px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+
+  .studio-desc {
+    font-size: 13px;
+    color: var(--text-2);
+    line-height: 1.55;
+  }
+
+  .ctrl-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .ctrl-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--text-3);
+  }
+
+  .ctrl-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .ctrl-btn {
+    flex: 1;
+    min-width: 82px;
+    padding: 9px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--hairline-strong);
+    background: var(--surface-2);
+    color: var(--text-1);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    text-align: center;
+  }
+
+  .ctrl-btn:hover { transform: translateY(-1px); border-color: var(--blue); }
+  .ctrl-btn.active {
+    background: var(--blue);
+    color: #031525;
+    border-color: var(--blue);
+    box-shadow: 0 4px 14px rgba(56, 189, 248, 0.32);
+  }
+
+  [data-theme="light"] .ctrl-btn.active { color: #ffffff; }
+
+  .ctrl-btn.warn-active {
+    background: var(--amber);
+    color: #1f1300;
+    border-color: var(--amber);
+  }
+
+  .checklist {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding-top: 12px;
+    border-top: 1px solid var(--hairline);
+    font-size: 12.5px;
+    color: var(--text-2);
+  }
+  .checklist div { display: flex; align-items: center; gap: 8px; }
+  .checklist span.dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--green); flex-shrink: 0;
+  }
+
+  /* iPhone 16 Pro 机身外壳 */
+  .iphone-bezel {
+    width: 413px;
+    height: 872px;
+    border-radius: 56px;
+    background: #1a1b1e;
+    padding: 10px;
+    box-shadow:
+      0 30px 80px rgba(0, 0, 0, 0.6),
+      0 0 0 1px rgba(255, 255, 255, 0.14),
+      inset 0 0 0 2px #0b0b0d;
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .iphone-screen {
+    width: 393px;
+    height: 852px;
+    border-radius: 46px;
+    background: var(--canvas);
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    transition: background 0.3s ease;
+  }
+
+  /* 状态栏 + 灵动岛 */
+  .ios-statusbar {
+    height: 54px;
+    padding: 14px 26px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 700;
+    z-index: 20;
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  .dynamic-island {
+    position: absolute;
+    left: 50%;
+    top: 11px;
+    transform: translateX(-50%);
+    width: 122px;
+    height: 35px;
+    background: #000000;
+    border-radius: 999px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .status-icons { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+
+  /* 全局顶部独立多车快速切换栏 */
+  .vehicle-topbar {
+    padding: 6px 16px 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    z-index: 15;
+    flex-shrink: 0;
+  }
+
+  .car-switcher {
+    flex: 1;
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    padding: 3px;
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .car-switcher::-webkit-scrollbar { display: none; }
+
+  .car-pill {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-radius: 12px;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: all 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .car-pill.active {
+    background: var(--surface-2);
+    color: var(--text-1);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22), inset 0 0 0 1px var(--hairline-strong);
+  }
+
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--green);
+    position: relative;
+    flex-shrink: 0;
+  }
+  .live-dot.pulse::after {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 1.5px solid currentColor;
+    opacity: 0.6;
+    animation: pulseRing 1.8s infinite;
+  }
+  .live-dot.blue { background: var(--blue); color: var(--blue); }
+  .live-dot.green { background: var(--green); color: var(--green); }
+  .live-dot.gray { background: var(--text-3); color: var(--text-3); }
+
+  @keyframes pulseRing {
+    0% { transform: scale(0.8); opacity: 0.7; }
+    100% { transform: scale(2.1); opacity: 0; }
+  }
+
+  .icon-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 14px;
+    border: 1px solid var(--hairline);
+    background: var(--surface);
+    color: var(--text-1);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: transform 0.15s ease, background 0.2s;
+  }
+  .icon-btn:active { transform: scale(0.92); }
+
+  /* 主内容滚动区 */
+  .screen-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 16px 96px;
+    scrollbar-width: none;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .screen-body::-webkit-scrollbar { display: none; }
+
+  /* 卡片通用样式 */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 22px;
+    padding: 16px;
+    transition: transform 0.2s ease, background 0.3s ease, border-color 0.3s ease;
+  }
+  .card.interactive { cursor: pointer; }
+  .card.interactive:active { transform: scale(0.985); }
+
+  .card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+  .pill.green { background: var(--green-soft); color: var(--green-text); }
+  .pill.blue { background: var(--blue-soft); color: var(--blue-text); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber-text); }
+  .pill.red { background: var(--red-soft); color: var(--red-text); }
+  .pill.neutral { background: var(--surface-2); color: var(--text-2); }
+
+  .big-num {
+    font-size: 42px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1;
+  }
+  .med-num {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
+  }
+  .micro-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-2);
+    letter-spacing: 0.02em;
+  }
+
+  /* 电池进度条与充电流光 */
+  .battery-track {
+    height: 14px;
+    background: var(--surface-2);
+    border-radius: 8px;
+    position: relative;
+    overflow: hidden;
+    margin: 12px 0 8px;
+  }
+  .battery-fill {
+    height: 100%;
+    border-radius: 8px;
+    background: linear-gradient(90deg, #22c55e, #30d158);
+    position: relative;
+    transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .battery-fill.blue {
+    background: linear-gradient(90deg, #0284c7, #38bdf8);
+  }
+  .battery-fill.shimmer::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.4) 50%, transparent 100%);
+    transform: translateX(-100%);
+    animation: shimmerMove 2.1s infinite;
+  }
+  @keyframes shimmerMove {
+    100% { transform: translateX(100%); }
+  }
+  .battery-limit {
+    position: absolute;
+    top: 0; bottom: 0;
+    width: 2px;
+    background: var(--text-1);
+    opacity: 0.85;
+  }
+
+  .metric-strip-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .mini-box {
+    background: var(--surface-2);
+    border-radius: 14px;
+    padding: 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .mini-box .val { font-size: 15px; font-weight: 700; }
+  .mini-box .sub { font-size: 10.5px; color: var(--text-2); }
+
+  /* 充电曲线 */
+  .chart-wrap {
+    margin-top: 14px;
+    background: var(--surface-2);
+    border-radius: 16px;
+    padding: 12px 12px 8px;
+    position: relative;
+  }
+  .chart-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 6px;
+    font-size: 11px;
+    color: var(--text-2);
+    font-weight: 600;
+  }
+
+  .milestones {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .milestone-chip {
+    flex: 1;
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 7px 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11.5px;
+  }
+  .milestone-chip b { color: var(--text-1); }
+  .milestone-chip span { color: var(--text-2); font-size: 11px; }
+
+  /* 驻车状态胶囊栏 */
+  .status-chips {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .status-chip {
+    background: var(--surface-2);
+    border-radius: 13px;
+    padding: 9px 10px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* 迷你位置条 */
+  .mini-loc-bar {
+    margin-top: 12px;
+    height: 62px;
+    border-radius: 15px;
+    background: var(--map-bg);
+    border: 1px solid var(--hairline);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 14px;
+    cursor: pointer;
+  }
+  .mini-loc-bar .loc-info {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .mini-loc-bar .loc-name { font-size: 13px; font-weight: 700; }
+  .mini-loc-bar .loc-sub { font-size: 11px; color: var(--text-2); }
+
+  /* 双向能量条（行驶态） */
+  .power-meter {
+    margin-top: 12px;
+    background: var(--surface-2);
+    border-radius: 14px;
+    padding: 10px 12px;
+  }
+  .power-bar-bg {
+    height: 8px;
+    background: var(--surface-3);
+    border-radius: 99px;
+    position: relative;
+    overflow: hidden;
+    margin-top: 6px;
+  }
+  .power-bar-center {
+    position: absolute;
+    left: 50%; top: 0; bottom: 0;
+    width: 2px;
+    background: var(--text-3);
+  }
+  .power-bar-active {
+    position: absolute;
+    left: 50%; top: 0; bottom: 0;
+    width: 28%;
+    background: linear-gradient(90deg, var(--blue-deep), var(--blue));
+    border-radius: 0 99px 99px 0;
+  }
+
+  /* 紧凑四轮胎压组件（主屏一眼看清！） */
+  .tyre-card {
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tyre-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tyre-grid {
+    display: grid;
+    grid-template-columns: 1fr 78px 1fr;
+    align-items: center;
+    gap: 8px;
+  }
+  .tyre-col {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tyre-cell {
+    background: var(--surface-2);
+    border: 1px solid var(--hairline);
+    border-radius: 12px;
+    padding: 6px 10px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    transition: all 0.25s ease;
+  }
+  .tyre-cell.warn {
+    background: var(--amber-soft);
+    border-color: var(--amber);
+    color: var(--amber-text);
+  }
+  .tyre-cell .pos { font-size: 10.5px; font-weight: 700; color: var(--text-3); }
+  .tyre-cell.warn .pos { color: var(--amber-text); }
+  .tyre-cell .psi { font-size: 15px; font-weight: 700; }
+
+  /* 最近一次动态卡 & 行程/充电行 */
+  .row-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+  }
+  .route-thumb {
+    width: 68px;
+    height: 54px;
+    border-radius: 13px;
+    background: var(--map-bg);
+    border: 1px solid var(--hairline);
+    flex-shrink: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .charge-icon-box {
+    width: 46px;
+    height: 46px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: 19px;
+  }
+  .charge-icon-box.dc { background: var(--amber-soft); color: var(--amber-text); }
+  .charge-icon-box.ac { background: var(--green-soft); color: var(--green-text); }
+
+  .row-main {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .row-title {
+    font-size: 14px;
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .row-meta {
+    font-size: 11.5px;
+    color: var(--text-2);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .row-right {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+  .soc-tag {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 7px;
+    background: var(--surface-2);
+    color: var(--text-2);
+  }
+  .soc-tag.green { background: var(--green-soft); color: var(--green-text); }
+
+  /* 分段控制器 */
+  .segment-bar {
+    display: flex;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    padding: 3px;
+    gap: 3px;
+  }
+  .seg-btn {
+    flex: 1;
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 700;
+    padding: 8px 0;
+    border-radius: 11px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+  }
+  .seg-btn.active {
+    background: var(--surface-2);
+    color: var(--text-1);
+    box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  }
+
+  .summary-strip {
+    display: flex;
+    justify-content: space-between;
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 16px;
+    padding: 11px 14px;
+  }
+  .summary-item { display: flex; flex-direction: column; gap: 2px; }
+  .summary-item .k { font-size: 10.5px; color: var(--text-3); font-weight: 600; }
+  .summary-item .v { font-size: 15px; font-weight: 700; }
+
+  .date-header {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-3);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 4px 4px 0;
+  }
+
+  /* 洞察页：足迹预览卡 */
+  .footprint-card {
+    padding: 0;
+    overflow: hidden;
+    height: 224px;
+    position: relative;
+    cursor: pointer;
+  }
+  .footprint-overlay-top {
+    position: absolute;
+    top: 12px; left: 12px; right: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 4;
+  }
+  .glass-pill {
+    background: var(--glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 999px;
+    padding: 6px 11px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--text-1);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .footprint-overlay-bottom {
+    position: absolute;
+    left: 12px; right: 12px; bottom: 12px;
+    background: var(--glass);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 16px;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 4;
+  }
+
+  .dual-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .ratio-bar {
+    height: 6px;
+    border-radius: 99px;
+    background: var(--amber);
+    overflow: hidden;
+    display: flex;
+    margin: 8px 0 6px;
+  }
+  .ratio-bar .home { background: var(--green); height: 100%; }
+
+  /* 底部 3 Tab 导航栏 */
+  .tabbar {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 18px;
+    height: 64px;
+    background: var(--glass);
+    backdrop-filter: blur(28px);
+    -webkit-backdrop-filter: blur(28px);
+    border: 1px solid var(--hairline-strong);
+    border-radius: 26px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 5px;
+    z-index: 25;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.35);
+  }
+  .tab-btn {
+    border: none;
+    background: transparent;
+    color: var(--text-2);
+    border-radius: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 10.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .tab-btn.active {
+    background: var(--surface-2);
+    color: var(--blue-text);
+  }
+
+  /* 全屏覆盖层（足迹地图 / 行程详情 / 充电详情 / 设置） */
+  .overlay-screen {
+    position: absolute;
+    inset: 0;
+    z-index: 40;
+    background: var(--canvas);
+    display: flex;
+    flex-direction: column;
+    transform: translateY(100%);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.36s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+  }
+  .overlay-screen.open {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* 100% 全屏足迹地图样式 */
+  .fullmap-canvas {
+    position: absolute;
+    inset: 0;
+    background: #080b11;
+    overflow: hidden;
+    transition: background 0.35s ease;
+  }
+  .fullmap-canvas.style-light { background: #e8edf4; }
+  .fullmap-canvas.style-sat { background: radial-gradient(circle at 45% 40%, #152b2d 0%, #0b161b 65%, #060b10 100%); }
+
+  .fullmap-svg {
+    width: 100%;
+    height: 100%;
+    transition: transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: center center;
+  }
+
+  .fullmap-top {
+    position: relative;
+    z-index: 6;
+    padding: 58px 16px 0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .map-ctrl-group {
+    display: flex;
+    gap: 6px;
+    background: rgba(16, 18, 23, 0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 999px;
+    padding: 4px;
+  }
+  .map-style-btn {
+    border: none;
+    background: transparent;
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .map-style-btn.active {
+    background: #38bdf8;
+    color: #031525;
+  }
+  .map-circle-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(16, 18, 23, 0.78);
+    backdrop-filter: blur(18px);
+    -webkit-backdrop-filter: blur(18px);
+    color: #f8fafc;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 16px;
+  }
+
+  /* 全屏足迹底部三态抽屉 */
+  .map-sheet {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 18px;
+    z-index: 8;
+    background: rgba(18, 20, 26, 0.86);
+    backdrop-filter: blur(26px);
+    -webkit-backdrop-filter: blur(26px);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 26px;
+    color: #f8fafc;
+    padding: 10px 16px 16px;
+    transition: all 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    max-height: 76px;
+    overflow: hidden;
+  }
+  .sheet-grabber {
+    width: 38px;
+    height: 4px;
+    border-radius: 99px;
+    background: rgba(255,255,255,0.28);
+    margin: 0 auto 10px;
+    cursor: pointer;
+  }
+  .sheet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+  }
+  .place-list {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    max-height: 295px;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  .place-item {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 16px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    transition: background 0.2s, border-color 0.2s;
+  }
+  .place-item.selected {
+    background: rgba(56, 189, 248, 0.14);
+    border-color: rgba(56, 189, 248, 0.45);
+  }
+  .send-car-btn {
+    border: none;
+    background: #38bdf8;
+    color: #031525;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 7px 11px;
+    border-radius: 10px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  /* 详情/设置页顶部栏 */
+  .modal-header {
+    padding: 58px 16px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--hairline);
+    flex-shrink: 0;
+  }
+  .modal-title { font-size: 17px; font-weight: 700; }
+
+  .settings-group {
+    background: var(--surface);
+    border: 1px solid var(--hairline);
+    border-radius: 18px;
+    overflow: hidden;
+  }
+  .settings-row {
+    padding: 13px 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    border-bottom: 1px solid var(--hairline);
+  }
+  .settings-row:last-child { border-bottom: none; }
+  .settings-row .right { color: var(--text-2); font-size: 13px; }
+
+  /* Toast 提示 */
+  .toast {
+    position: absolute;
+    top: 62px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-20px);
+    background: rgba(24, 27, 34, 0.94);
+    color: #f8fafc;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    border-radius: 999px;
+    padding: 9px 16px;
+    font-size: 12.5px;
+    font-weight: 700;
+    z-index: 80;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    white-space: nowrap;
+    box-shadow: 0 10px 26px rgba(0,0,0,0.45);
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .hidden { display: none !important; }
+
+  .car-pill .age { font-size: 10.5px; font-weight: 600; color: var(--text-3); }
+  .map-sheet.medium { max-height: 300px; }
+  .map-sheet.large { max-height: 700px; }
+  .map-sheet.medium .place-list { max-height: 205px; }
+  .map-sheet.large .place-list { max-height: 560px; }
+  .place-search {
+    display: none; margin-top: 12px; padding: 9px 12px; border-radius: 12px;
+    background: rgba(255,255,255,0.08); color: #94a3b8; font-size: 12.5px;
+  }
+  .map-sheet.large .place-search { display: block; }
+  .sheet-note { display: none; margin-top: 8px; font-size: 11.5px; color: #ff9f0a; }
+  .is-driving .send-car-btn { display: none; }
+  .is-driving .map-sheet.medium .sheet-note, .is-driving .map-sheet.large .sheet-note { display: block; }
+  .place-panel {
+    position: absolute; left: 12px; right: 12px; bottom: 18px; z-index: 8;
+    background: rgba(18, 20, 26, 0.9); color: #f8fafc;
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 26px; padding: 16px;
+  }
+  .place-panel .gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+  .place-panel .gauges div { background: rgba(255,255,255,0.07); border-radius: 14px; padding: 10px; font-size: 11px; color: #cbd5e1; }
+  .place-panel .gauges b { display: block; font-size: 17px; color: #f8fafc; }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+
+  @media (max-width: 860px) {
+    body { flex-direction: column; padding: 16px; }
+    .studio-panel { width: 100%; max-width: 413px; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- 左侧原型控制台 -->
+  <aside class="studio-panel">
+    <div>
+      <div class="studio-badge">Tessalytics 2.0 · 交互原型</div>
+      <h1 class="studio-title" style="margin-top:10px;">Flighty × Tessie 风格重构方案</h1>
+      <p class="studio-desc" style="margin-top:6px;">
+        右侧为可完整点击体验的 iOS 原型。你可以实时切换车况、模拟胎压异常、一键切换多车、浏览行程/充电详情，以及展开 <b>100% 全屏足迹地图</b>。
+      </p>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">外观主题</div>
+      <div class="ctrl-row">
+        <button class="ctrl-btn active" id="btn-theme-dark" onclick="setTheme('dark')">暗夜旗舰</button>
+        <button class="ctrl-btn" id="btn-theme-light" onclick="setTheme('light')">通透浅色</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">Tab 1 车况模拟（实时变形）</div>
+      <div class="ctrl-row">
+        <button class="ctrl-btn active" id="btn-state-charging" onclick="setCarState('charging')">⚡ 充电态</button>
+        <button class="ctrl-btn" id="btn-state-parked" onclick="setCarState('parked')">🅿️ 驻车态</button>
+        <button class="ctrl-btn" id="btn-state-driving" onclick="setCarState('driving')">🚗 行驶态</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">主屏胎压异常模拟</div>
+      <div class="ctrl-row">
+        <button class="ctrl-btn" id="btn-tyre-warn" onclick="toggleTyreWarn()">切换左前胎压告警（车机标志）</button>
+      </div>
+    </div>
+
+    <div class="ctrl-group">
+      <div class="ctrl-label">快捷直达界面</div>
+      <div class="ctrl-row">
+        <button class="ctrl-btn" onclick="openFootprintMap()">🗺️ 全屏足迹地图</button>
+        <button class="ctrl-btn" onclick="openDriveDetail()">🛣️ 行程详情</button>
+        <button class="ctrl-btn" onclick="openChargeDetail()">⚡ 充电详情</button>
+        <button class="ctrl-btn" onclick="openSettings()">⚙️ 设置 Sheet</button>
+      </div>
+    </div>
+
+    <div class="checklist">
+      <div><span class="dot"></span> 独立多车快速切换条置顶，一步直切</div>
+      <div><span class="dot"></span> 主屏紧凑四轮胎压组件，一眼直读</div>
+      <div><span class="dot"></span> 3 Tab 极简架构，记录页行程/充电分离</div>
+      <div><span class="dot"></span> 100% 全屏足迹地图 + 分享到车机</div>
+      <div><span class="dot"></span> 全面剔除成就、废弃 API、冗余卡片</div>
+    </div>
+  </aside>
+
+  <!-- 右侧 iPhone 16 Pro 模拟机 -->
+  <main class="iphone-bezel">
+    <div class="iphone-screen">
+      <!-- 顶部 toast -->
+      <div class="toast" id="toast">已打开系统分享面板</div>
+
+      <!-- 状态栏 + 灵动岛 -->
+      <header class="ios-statusbar">
+        <span class="tabular">14:07</span>
+        <!-- 灵动岛实时活动属于 v2.1，此处只画系统外形 -->
+        <div class="dynamic-island"></div>
+        <div class="status-icons">
+          <span>5G</span>
+          <span>92%</span>
+        </div>
+      </header>
+
+      <!-- 全局独立多车快速切换栏（永远在页面最上方） -->
+      <div class="vehicle-topbar">
+        <div class="car-switcher" id="car-switcher">
+          <button class="car-pill active" data-car="0" onclick="selectCar(0)">
+            <span class="live-dot green pulse" id="car0-dot"></span>
+            <span>Model Y</span>
+            <span class="age hidden" id="car0-age">刚刚</span>
+          </button>
+          <button class="car-pill" data-car="1" onclick="selectCar(1)">
+            <span class="live-dot gray" id="car1-dot"></span>
+            <span>Model 3</span>
+            <span class="age" id="car1-age">4 分钟前</span>
+          </button>
+        </div>
+        <button class="icon-btn" title="设置" onclick="openSettings()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+
+      <!-- ==================== TAB 1: 车辆 (Now) ==================== -->
+      <section class="screen-body" id="tab-now">
+
+        <!-- ① 充电态 Hero -->
+        <div class="card" id="hero-charging">
+          <div class="card-header">
+            <span class="pill amber">⚡ 超充直流 · 实时流</span>
+            <div style="text-align:right;">
+              <div class="med-num tabular" style="color:var(--green-text);" id="chg-eta">14:15 充至 80%</div>
+              <div class="micro-label" id="chg-rem">约 8 分钟</div>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:baseline; justify-content:space-between;">
+            <div style="display:flex; align-items:baseline; gap:8px;">
+              <span class="big-num tabular" id="chg-soc">64%</span>
+              <span class="micro-label tabular" style="font-size:13px;" id="chg-range">338 km</span>
+            </div>
+            <!-- 剩余超过 1 小时才显示「1 小时后约 X%」 -->
+          </div>
+
+          <div class="battery-track">
+            <div class="battery-fill shimmer" id="chg-bar" style="width:64%;"></div>
+            <div class="battery-limit" id="chg-limit" style="left:80%;"></div>
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-3);" class="tabular">
+            <span id="chg-start">起充 29% · 13:52</span>
+            <span id="chg-limit-txt">充电上限 80%</span>
+          </div>
+
+          <div class="metric-strip-3">
+            <div class="mini-box">
+              <span class="micro-label">当前功率</span>
+              <span class="val tabular" style="color:var(--amber-text);" id="chg-power">142 kW</span>
+              <span class="sub">开始缓慢衰减</span>
+            </div>
+            <div class="mini-box">
+              <span class="micro-label">已充入</span>
+              <span class="val tabular" id="chg-added">+25.1 kWh</span>
+              <span class="sub" id="chg-added-pct">+35% 电量</span>
+            </div>
+            <div class="mini-box">
+              <span class="micro-label">续航增加</span>
+              <span class="val tabular" id="chg-added-km">+185 km</span>
+              <span class="sub" id="chg-va">392 V · 362 A</span>
+            </div>
+          </div>
+
+          <!-- 实时+预测充电曲线 -->
+          <div class="chart-wrap">
+            <div class="chart-head">
+              <span>— 实测　┄ 预测</span>
+              <span style="color:var(--green-text);" class="tabular" id="chg-hover-val">现在 64% · 142 kW</span>
+            </div>
+            <svg width="100%" height="84" viewBox="0 0 320 84" id="chg-svg" style="cursor:crosshair;">
+              <defs>
+                <linearGradient id="chgGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#30d158" stop-opacity="0.32" />
+                  <stop offset="100%" stop-color="#30d158" stop-opacity="0.0" />
+                </linearGradient>
+              </defs>
+              <!-- 网格 -->
+              <line x1="0" y1="20" x2="320" y2="20" stroke="currentColor" stroke-opacity="0.07" />
+              <line x1="0" y1="50" x2="320" y2="50" stroke="currentColor" stroke-opacity="0.07" />
+              <!-- 实测电量面积 + 实线 -->
+              <path d="M 8 70 Q 90 48, 195 30 L 195 80 L 8 80 Z" fill="url(#chgGrad)" />
+              <path d="M 8 70 Q 90 48, 195 30" fill="none" stroke="#30d158" stroke-width="2.5" stroke-linecap="round" />
+              <!-- 预测电量虚线 -->
+              <path d="M 195 30 Q 250 22, 310 17" fill="none" stroke="#30d158" stroke-width="2" stroke-dasharray="4 4" stroke-linecap="round" />
+              <!-- 功率曲线（琥珀） -->
+              <path d="M 8 18 L 70 16 Q 130 24, 195 38" fill="none" stroke="#ff9f0a" stroke-width="2" stroke-opacity="0.9" />
+              <path d="M 195 38 Q 255 56, 310 66" fill="none" stroke="#ff9f0a" stroke-width="1.8" stroke-dasharray="4 4" stroke-opacity="0.7" />
+              <!-- 现在节点 -->
+              <line x1="195" y1="8" x2="195" y2="78" stroke="#f8fafc" stroke-opacity="0.25" stroke-dasharray="2 2" />
+              <circle cx="195" cy="30" r="4.5" fill="#30d158" stroke="#121316" stroke-width="2" />
+              <circle cx="195" cy="38" r="3.5" fill="#ff9f0a" stroke="#121316" stroke-width="1.5" />
+            </svg>
+          </div>
+
+          <!-- 来自 ChargeProjection.milestones()：只到充电上限为止 -->
+          <div class="milestones tabular" id="chg-milestones">
+            <div class="milestone-chip"><b>70%</b><span>14:10</span></div>
+            <div class="milestone-chip"><b>80% · 上限</b><span>14:15</span></div>
+          </div>
+        </div>
+
+        <!-- ② 驻车态 Hero -->
+        <div class="card hidden" id="hero-parked">
+          <div class="card-header">
+            <span class="pill neutral"><span class="live-dot gray" style="width:6px;height:6px;"></span> 休眠 · 2 分钟前</span>
+            <span class="micro-label tabular" id="park-odo">38,420 km</span>
+          </div>
+
+          <div style="display:flex; align-items:baseline; justify-content:space-between;">
+            <div style="display:flex; align-items:baseline; gap:10px;">
+              <span class="big-num tabular" id="park-soc">78%</span>
+              <span class="med-num tabular" style="color:var(--text-2); font-weight:600;" id="park-range">412 km</span>
+            </div>
+            <span class="micro-label">上限 80%</span>
+          </div>
+
+          <div class="battery-track">
+            <div class="battery-fill blue" id="park-bar" style="width:78%;"></div>
+            <div class="battery-limit" style="left:80%;"></div>
+          </div>
+
+          <div class="status-chips">
+            <div class="status-chip"><span style="color:var(--green-text);">🔒</span> 已锁车</div>
+            <div class="status-chip"><span style="color:var(--amber-text);">◉</span> 哨兵开</div>
+            <div class="status-chip tabular"><span>🌡</span> 22°/16°</div>
+          </div>
+
+          <div class="mini-loc-bar" onclick="openLiveMap('parked')">
+            <svg style="position:absolute; inset:0; width:100%; height:100%; opacity:0.55;" viewBox="0 0 340 64" preserveAspectRatio="none">
+              <path d="M-10 48 Q 80 32, 180 42 T 350 18" fill="none" stroke="var(--map-road)" stroke-width="7"/>
+              <path d="M 110 -10 L 145 74" fill="none" stroke="var(--map-road)" stroke-width="5"/>
+              <path d="M 240 -10 L 210 74" fill="none" stroke="var(--map-road)" stroke-width="4"/>
+            </svg>
+            <div class="loc-info">
+              <span class="loc-name" id="park-place">南山科技园 · 地下车库 B2</span>
+              <span class="loc-sub">深圳市南山区 · 点击查看车辆位置</span>
+            </div>
+            <span class="live-dot blue pulse" style="width:10px;height:10px;z-index:2;"></span>
+          </div>
+        </div>
+
+        <!-- ③ 行驶态 Hero -->
+        <div class="card hidden" id="hero-driving">
+          <div class="card-header">
+            <span class="pill blue"><span class="live-dot blue pulse"></span> 实时行驶 · SSE</span>
+            <span class="micro-label tabular">74% · 391 km</span>
+          </div>
+
+          <div style="display:flex; align-items:baseline; justify-content:space-between;">
+            <div style="display:flex; align-items:baseline; gap:6px;">
+              <span class="big-num tabular" style="font-size:48px;">86</span>
+              <span class="micro-label" style="font-size:13px;">km/h</span>
+            </div>
+            <div style="text-align:right;">
+              <div class="med-num tabular" style="color:var(--blue-text);">+24 kW</div>
+              <div class="micro-label">北环大道 · 西行</div>
+            </div>
+          </div>
+
+          <div class="power-meter">
+            <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-3); font-weight:600;">
+              <span style="color:var(--green-text);">← 动能回收</span>
+              <span>0</span>
+              <span style="color:var(--blue-text);">功率输出 →</span>
+            </div>
+            <div class="power-bar-bg">
+              <div class="power-bar-active"></div>
+              <div class="power-bar-center"></div>
+            </div>
+          </div>
+
+          <div class="metric-strip-3">
+            <div class="mini-box">
+              <span class="micro-label">本次里程</span>
+              <span class="val tabular">18.4 km</span>
+              <span class="sub">24 分钟</span>
+            </div>
+            <div class="mini-box">
+              <span class="micro-label">本次电耗</span>
+              <span class="val tabular">134 Wh/km</span>
+              <span class="sub">极佳效率</span>
+            </div>
+            <div class="mini-box">
+              <span class="micro-label">已耗电量</span>
+              <span class="val tabular">-3%</span>
+              <span class="sub">2.5 kWh</span>
+            </div>
+          </div>
+
+          <div class="mini-loc-bar" style="height:70px;" onclick="openLiveMap('driving')">
+            <svg style="position:absolute; inset:0; width:100%; height:100%;" viewBox="0 0 340 70" preserveAspectRatio="none">
+              <path d="M 10 56 Q 90 48, 165 34 T 290 22" fill="none" stroke="#38bdf8" stroke-width="3" stroke-linecap="round"/>
+              <circle cx="290" cy="22" r="5" fill="#38bdf8"/>
+            </svg>
+            <div class="loc-info">
+              <span class="loc-name">实时轨迹追踪</span>
+              <span class="loc-sub">点击展开全屏实时地图</span>
+            </div>
+            <span class="glass-pill" style="z-index:2;">全屏 ↗</span>
+          </div>
+        </div>
+
+        <!-- 主屏紧凑四轮胎压卡（一眼看到！） -->
+        <div class="card tyre-card">
+          <div class="tyre-top">
+            <span style="font-size:12.5px; font-weight:700; display:flex; align-items:center; gap:6px;">
+              <span>四轮胎压</span>
+              <span class="pill green" id="tyre-status-pill" style="padding:2px 7px; font-size:10px;">正常</span>
+            </span>
+            <span class="micro-label tabular" id="tyre-age">bar · 刚刚</span>
+          </div>
+          <div class="tyre-grid">
+            <div class="tyre-col">
+              <div class="tyre-cell" id="tyre-fl">
+                <span class="pos">左前</span>
+                <span class="psi tabular" id="tyre-fl-val">2.9</span>
+              </div>
+              <div class="tyre-cell">
+                <span class="pos">左后</span>
+                <span class="psi tabular" id="tyre-rl-val">2.9</span>
+              </div>
+            </div>
+
+            <!-- 极简俯视车体剪影 -->
+            <svg width="78" height="74" viewBox="0 0 78 74" style="margin:auto;">
+              <!-- 车身外轮廓 -->
+              <rect x="20" y="6" width="38" height="62" rx="14" fill="var(--surface-2)" stroke="var(--hairline-strong)" stroke-width="1.5"/>
+              <!-- 前后风挡 -->
+              <path d="M 26 22 Q 39 17 52 22 L 50 32 L 28 32 Z" fill="var(--surface-3)"/>
+              <path d="M 28 45 L 50 45 L 51 54 Q 39 58 27 54 Z" fill="var(--surface-3)"/>
+              <!-- 四轮指示点 -->
+              <rect id="wheel-fl" x="15" y="14" width="4" height="12" rx="2" fill="var(--green)"/>
+              <rect x="59" y="14" width="4" height="12" rx="2" fill="var(--green)"/>
+              <rect x="15" y="48" width="4" height="12" rx="2" fill="var(--green)"/>
+              <rect x="59" y="48" width="4" height="12" rx="2" fill="var(--green)"/>
+            </svg>
+
+            <div class="tyre-col">
+              <div class="tyre-cell">
+                <span class="pos">右前</span>
+                <span class="psi tabular" id="tyre-fr-val">2.9</span>
+              </div>
+              <div class="tyre-cell">
+                <span class="pos">右后</span>
+                <span class="psi tabular" id="tyre-rr-val">2.8</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 最近一次动态卡（直接闭环进详情） -->
+        <div class="card interactive row-card" onclick="openDriveDetail()">
+          <div class="route-thumb">
+            <svg width="68" height="54" viewBox="0 0 68 54">
+              <path d="M 10 42 C 20 38, 22 18, 36 22 S 52 14, 58 10" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+              <circle cx="10" cy="42" r="2.8" fill="#94a3b8"/>
+              <circle cx="58" cy="10" r="3.2" fill="#38bdf8"/>
+            </svg>
+          </div>
+          <div class="row-main">
+            <div style="display:flex; align-items:center; gap:6px;">
+              <span class="micro-label" style="color:var(--blue-text);">最近行程</span>
+              <span class="micro-label">· 今天 13:28</span>
+            </div>
+            <div class="row-title" id="latest-drive-title">科技园 → 万象天地超充站</div>
+            <div class="row-meta tabular">
+              <span>14.2 km</span>
+              <span>22 分钟</span>
+              <span>136 Wh/km</span>
+            </div>
+          </div>
+          <div class="row-right">
+            <span class="soc-tag tabular">55→52%</span>
+            <span style="color:var(--text-3); font-size:13px;">›</span>
+          </div>
+        </div>
+
+      </section>
+
+      <!-- ==================== TAB 2: 记录 (Log) ==================== -->
+      <section class="screen-body hidden" id="tab-log">
+        <div style="display:flex; align-items:center; gap:8px;">
+          <div class="segment-bar" style="flex:1;">
+            <button class="seg-btn active" id="seg-drives" onclick="setLogMode('drives')">行程</button>
+            <button class="seg-btn" id="seg-charges" onclick="setLogMode('charges')">充电</button>
+          </div>
+          <button class="icon-btn" title="搜索与筛选" onclick="showToast('支持按地点 / 日期 / 距离快速筛选')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <circle cx="11" cy="11" r="7"></circle>
+              <line x1="20" y1="20" x2="16.65" y2="16.65"></line>
+            </svg>
+          </button>
+        </div>
+
+        <!-- 行程子页 -->
+        <div id="log-drives" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="summary-strip tabular">
+            <div class="summary-item"><span class="k">本月里程</span><span class="v">1,248 km</span></div>
+            <div class="summary-item"><span class="k">行程次数</span><span class="v">42 次</span></div>
+            <div class="summary-item"><span class="k">平均电耗</span><span class="v" style="color:var(--blue-text);">139 Wh/km</span></div>
+          </div>
+
+          <div class="date-header">今天</div>
+
+          <div class="card interactive row-card" onclick="openDriveDetail()">
+            <div class="route-thumb">
+              <svg width="68" height="54" viewBox="0 0 68 54">
+                <path d="M 10 42 C 20 38, 22 18, 36 22 S 52 14, 58 10" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="10" cy="42" r="2.6" fill="#94a3b8"/>
+                <circle cx="58" cy="10" r="3" fill="#38bdf8"/>
+              </svg>
+            </div>
+            <div class="row-main">
+              <div class="row-title">科技园 → 万象天地超充站</div>
+              <div class="row-meta tabular"><span>13:28–13:50</span><span>14.2 km</span><span>136 Wh/km</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag tabular">55→52%</span>
+              <span class="micro-label tabular">22m</span>
+            </div>
+          </div>
+
+          <div class="card interactive row-card" onclick="openDriveDetail()">
+            <div class="route-thumb">
+              <svg width="68" height="54" viewBox="0 0 68 54">
+                <path d="M 12 14 Q 30 16, 36 32 T 58 40" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="12" cy="14" r="2.6" fill="#94a3b8"/>
+                <circle cx="58" cy="40" r="3" fill="#38bdf8"/>
+              </svg>
+            </div>
+            <div class="row-main">
+              <div class="row-title">家 → 南山科技园</div>
+              <div class="row-meta tabular"><span>08:42–09:15</span><span>21.8 km</span><span>141 Wh/km</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag tabular">59→55%</span>
+              <span class="micro-label tabular">33m</span>
+            </div>
+          </div>
+
+          <div class="date-header">昨天</div>
+
+          <div class="card interactive row-card" onclick="openDriveDetail()">
+            <div class="route-thumb">
+              <svg width="68" height="54" viewBox="0 0 68 54">
+                <path d="M 8 36 C 22 44, 34 10, 58 20" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round"/>
+                <circle cx="8" cy="36" r="2.6" fill="#94a3b8"/>
+                <circle cx="58" cy="20" r="3" fill="#38bdf8"/>
+              </svg>
+            </div>
+            <div class="row-main">
+              <div class="row-title">深圳湾公园 → 家</div>
+              <div class="row-meta tabular"><span>20:15–20:52</span><span>29.4 km</span><span>132 Wh/km</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag tabular">65→60%</span>
+              <span class="micro-label tabular">37m</span>
+            </div>
+          </div>
+
+          <div class="card interactive row-card" onclick="openDriveDetail()">
+            <div class="route-thumb">
+              <svg width="68" height="54" viewBox="0 0 68 54">
+                <path d="M 14 44 L 26 24 L 46 28 L 56 12" fill="none" stroke="#38bdf8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                <circle cx="14" cy="44" r="2.6" fill="#94a3b8"/>
+                <circle cx="56" cy="12" r="3" fill="#38bdf8"/>
+              </svg>
+            </div>
+            <div class="row-main">
+              <div class="row-title">大梅沙海滨 → 深圳湾公园</div>
+              <div class="row-meta tabular"><span>15:10–16:08</span><span>48.6 km</span><span>146 Wh/km</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag tabular">76→66%</span>
+              <span class="micro-label tabular">58m</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 充电子页 -->
+        <div id="log-charges" class="hidden" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="summary-strip tabular">
+            <div class="summary-item"><span class="k">本月充入</span><span class="v">312 kWh</span></div>
+            <div class="summary-item"><span class="k">总电费</span><span class="v">¥248</span></div>
+            <div class="summary-item"><span class="k">平均单价</span><span class="v" style="color:var(--green-text);">¥0.79/度</span></div>
+          </div>
+
+          <div class="date-header">最近补能</div>
+
+          <div class="card interactive row-card" onclick="openChargeDetail()">
+            <div class="charge-icon-box dc">⚡</div>
+            <div class="row-main">
+              <div class="row-title">万象天地 · 特斯拉超级充电站</div>
+              <div class="row-meta tabular"><span>12月14日 14:10</span><span>+38.4 kWh</span><span>峰值 168 kW</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag green tabular">22→78%</span>
+              <span class="micro-label tabular">¥57.6</span>
+            </div>
+          </div>
+
+          <div class="card interactive row-card" onclick="openChargeDetail()">
+            <div class="charge-icon-box ac">🔌</div>
+            <div class="row-main">
+              <div class="row-title">家充 · 地下车位峰谷电</div>
+              <div class="row-meta tabular"><span>12月12日 00:05</span><span>+44.2 kWh</span><span>7.0 kW</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag green tabular">18→80%</span>
+              <span class="micro-label tabular">¥14.2</span>
+            </div>
+          </div>
+
+          <div class="card interactive row-card" onclick="openChargeDetail()">
+            <div class="charge-icon-box dc">⚡</div>
+            <div class="row-main">
+              <div class="row-title">深中通道服务区 · 快充</div>
+              <div class="row-meta tabular"><span>12月08日 16:40</span><span>+31.0 kWh</span><span>峰值 145 kW</span></div>
+            </div>
+            <div class="row-right">
+              <span class="soc-tag green tabular">30→75%</span>
+              <span class="micro-label tabular">¥46.5</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 3: 洞察 (Insights) ==================== -->
+      <section class="screen-body hidden" id="tab-insights">
+        <!-- 统一时间筛选器 -->
+        <div class="segment-bar">
+          <button class="seg-btn active" onclick="setPeriod(this,'30天')">30 天</button>
+          <button class="seg-btn" onclick="setPeriod(this,'今年')">今年</button>
+          <button class="seg-btn" onclick="setPeriod(this,'全部')">全部</button>
+        </div>
+
+        <!-- 1. 全新时尚足迹地图预览卡 -->
+        <div class="card footprint-card" onclick="openFootprintMap()">
+          <svg width="100%" height="100%" viewBox="0 0 361 224" preserveAspectRatio="xMidYMid slice" style="background:var(--map-bg);">
+            <defs>
+              <filter id="glowLine">
+                <feGaussianBlur stdDeviation="2.5" result="blur" />
+                <feMerge><feMergeNode in="blur" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+            </defs>
+            <!-- 极简底图路网与水系 -->
+            <path d="M 0 185 Q 110 155, 220 180 T 370 140 L 370 230 L 0 230 Z" fill="var(--map-water)" />
+            <path d="M -10 80 L 380 115 M 70 -10 L 115 230 M 225 -10 L 195 230 M 0 145 L 360 55" stroke="var(--map-road)" stroke-width="2" />
+            <!-- 发光叠层航迹 -->
+            <g filter="url(#glowLine)">
+              <path d="M 48 148 C 95 130, 128 96, 175 104 S 246 86, 302 68" fill="none" stroke="#38bdf8" stroke-width="2.6" stroke-opacity="0.9"/>
+              <path d="M 110 46 Q 145 84, 175 104 T 242 152" fill="none" stroke="#60a5fa" stroke-width="2" stroke-opacity="0.72"/>
+              <path d="M 66 90 Q 124 114, 175 104 S 276 112, 326 128" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-opacity="0.65"/>
+            </g>
+            <!-- 城市/足迹光点 -->
+            <circle cx="175" cy="104" r="6" fill="#38bdf8" fill-opacity="0.28"/>
+            <circle cx="175" cy="104" r="3.2" fill="#f8fafc" stroke="#38bdf8" stroke-width="2"/>
+            <circle cx="302" cy="68" r="3" fill="#38bdf8"/>
+            <circle cx="48" cy="148" r="2.8" fill="#38bdf8"/>
+            <circle cx="242" cy="152" r="2.6" fill="#60a5fa"/>
+            <circle cx="110" cy="46" r="2.6" fill="#22d3ee"/>
+          </svg>
+
+          <div class="footprint-overlay-top">
+            <span class="glass-pill">足迹地图</span>
+            <span class="glass-pill" style="color:var(--blue-text);">全屏探索 ⤢</span>
+          </div>
+
+          <div class="footprint-overlay-bottom">
+            <div>
+              <div style="font-size:15px; font-weight:700;" class="tabular" id="fp-stat-places">近 30 天 17 个地点</div>
+              <div style="font-size:11px; color:var(--text-2);" class="tabular" id="fp-stat-dist">1,248 km · 点击全屏浏览</div>
+            </div>
+            <span style="font-size:18px; color:var(--blue-text);">→</span>
+          </div>
+        </div>
+
+        <!-- 2. 电池健康卡片 -->
+        <div class="card">
+          <div class="card-header" style="margin-bottom:8px;">
+            <span style="font-size:14px; font-weight:700;">电池健康估算 <span class="micro-label">· 全部历史</span></span>
+            <span class="pill green">状态良好</span>
+          </div>
+          <div style="display:flex; align-items:flex-end; justify-content:space-between;">
+            <div>
+              <div style="display:flex; align-items:baseline; gap:6px;">
+                <span class="big-num tabular" style="font-size:34px;">94.2%</span>
+                <span class="micro-label">估算健康度</span>
+              </div>
+              <div class="micro-label tabular" style="margin-top:6px;">可用 71.6 / 76.0 kWh · 满电约 528 km</div>
+            </div>
+            <svg width="110" height="44" viewBox="0 0 110 44">
+              <path d="M 4 10 Q 35 13, 62 18 T 106 24" fill="none" stroke="#30d158" stroke-width="2.5" stroke-linecap="round"/>
+              <circle cx="106" cy="24" r="3.5" fill="#30d158"/>
+            </svg>
+          </div>
+          <div style="margin-top:10px; padding-top:10px; border-top:1px solid var(--hairline); display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-2);">
+            <span>待机日均掉电 <b style="color:var(--text-1);" class="tabular">0.6%</b></span>
+            <span>基于 VIN 匹配松下 76 kWh 包</span>
+          </div>
+        </div>
+
+        <!-- 3. 补能账本 & 出行能耗双卡 -->
+        <div class="dual-grid">
+          <div class="card" style="padding:14px;">
+            <div class="micro-label">补能账本</div>
+            <div class="med-num tabular" style="margin-top:6px; font-size:24px;" id="ins-cost">¥248</div>
+            <div class="micro-label tabular" style="margin-top:2px;" id="ins-kwh">312 kWh · ¥0.79/度</div>
+            <div class="ratio-bar">
+              <div class="home" style="width:72%;"></div>
+            </div>
+            <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-2);" class="tabular">
+              <span style="color:var(--green-text);">家充 72%</span>
+              <span style="color:var(--amber-text);">快充 28%</span>
+            </div>
+          </div>
+
+          <div class="card" style="padding:14px;">
+            <div class="micro-label">出行能耗</div>
+            <div class="med-num tabular" style="margin-top:6px; font-size:24px; color:var(--blue-text);" id="ins-eff">139</div>
+            <div class="micro-label tabular" style="margin-top:2px;" id="ins-dist">Wh/km · 1,248 km</div>
+            <svg width="100%" height="26" viewBox="0 0 130 26" style="margin-top:8px;">
+              <rect x="4" y="10" width="12" height="16" rx="3" fill="var(--surface-3)"/>
+              <rect x="22" y="6" width="12" height="20" rx="3" fill="var(--surface-3)"/>
+              <rect x="40" y="13" width="12" height="13" rx="3" fill="var(--surface-3)"/>
+              <rect x="58" y="8" width="12" height="18" rx="3" fill="var(--blue)" fill-opacity="0.6"/>
+              <rect x="76" y="4" width="12" height="22" rx="3" fill="var(--blue)" fill-opacity="0.8"/>
+              <rect x="94" y="9" width="12" height="17" rx="3" fill="var(--blue)"/>
+              <rect x="112" y="12" width="12" height="14" rx="3" fill="var(--surface-3)"/>
+            </svg>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== 底部 3 Tab 栏 ==================== -->
+      <nav class="tabbar">
+        <button class="tab-btn active" id="tabbtn-now" onclick="switchTab('now')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a10 10 0 1 0 10 10"></path>
+            <path d="M12 12l5-5"></path>
+            <circle cx="12" cy="12" r="2"></circle>
+          </svg>
+          <span>车辆</span>
+        </button>
+        <button class="tab-btn" id="tabbtn-log" onclick="switchTab('log')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 6h16M4 12h16M4 18h10"></path>
+          </svg>
+          <span>记录</span>
+        </button>
+        <button class="tab-btn" id="tabbtn-insights" onclick="switchTab('insights')">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
+            <line x1="9" y1="3" x2="9" y2="18"></line>
+            <line x1="15" y1="6" x2="15" y2="21"></line>
+          </svg>
+          <span>洞察</span>
+        </button>
+      </nav>
+
+      <!-- ==================== 全屏覆盖层 1: 100% 全屏足迹地图 ==================== -->
+      <div class="overlay-screen" id="overlay-footprint">
+        <div class="fullmap-canvas" id="fullmap-canvas">
+          <svg class="fullmap-svg" id="fullmap-svg" viewBox="0 0 393 852" preserveAspectRatio="xMidYMid slice">
+            <defs>
+              <filter id="fullGlow">
+                <feGaussianBlur stdDeviation="3.2" result="b" />
+                <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+              </filter>
+            </defs>
+            <!-- 极简时尚背景地理网格/水系 -->
+            <path d="M -20 560 Q 130 510, 240 585 T 420 520 L 420 880 L -20 880 Z" fill="#0d1a2c" id="fm-water" opacity="0.85"/>
+            <g stroke="#94a3b8" stroke-opacity="0.11" stroke-width="1.5" id="fm-grid">
+              <path d="M 0 180 L 393 240 M 0 340 L 393 290 M 0 470 L 393 520" />
+              <path d="M 90 0 L 140 852 M 230 0 L 200 852 M 320 0 L 350 852" />
+            </g>
+
+            <!-- 多层叠亮真实道路航迹 -->
+            <g filter="url(#fullGlow)">
+              <path d="M 54 490 C 110 430, 145 360, 198 370 S 290 310, 342 238" fill="none" stroke="#38bdf8" stroke-width="3.2" stroke-opacity="0.92" stroke-linecap="round"/>
+              <path d="M 54 490 C 110 430, 145 360, 198 370" fill="none" stroke="#e0f2fe" stroke-width="1.3" stroke-opacity="0.7" stroke-linecap="round"/>
+              <path d="M 102 185 Q 160 280, 198 370 T 274 510" fill="none" stroke="#60a5fa" stroke-width="2.4" stroke-opacity="0.78" stroke-linecap="round"/>
+              <path d="M 38 330 Q 120 385, 198 370 S 300 410, 355 445" fill="none" stroke="#22d3ee" stroke-width="2.2" stroke-opacity="0.72" stroke-linecap="round"/>
+              <path d="M 198 370 C 210 450, 165 540, 130 620" fill="none" stroke="#818cf8" stroke-width="2" stroke-opacity="0.65" stroke-linecap="round"/>
+            </g>
+
+            <!-- 可点击地点光点 -->
+            <g style="cursor:pointer;" onclick="focusPlace(0)">
+              <circle cx="198" cy="370" r="14" fill="#38bdf8" fill-opacity="0.22"/>
+              <circle cx="198" cy="370" r="5.5" fill="#ffffff" stroke="#38bdf8" stroke-width="2.5"/>
+              <text x="198" y="352" text-anchor="middle" fill="#f8fafc" font-size="11" font-weight="700" class="fm-label">南山科技园</text>
+            </g>
+            <g style="cursor:pointer;" onclick="focusPlace(1)">
+              <circle cx="54" cy="490" r="11" fill="#38bdf8" fill-opacity="0.2"/>
+              <circle cx="54" cy="490" r="4.5" fill="#ffffff" stroke="#38bdf8" stroke-width="2"/>
+              <text x="64" y="508" fill="#cbd5e1" font-size="10.5" font-weight="600" class="fm-label">家 · 宝安</text>
+            </g>
+            <g style="cursor:pointer;" onclick="focusPlace(2)">
+              <circle cx="342" cy="238" r="10" fill="#22d3ee" fill-opacity="0.2"/>
+              <circle cx="342" cy="238" r="4.5" fill="#ffffff" stroke="#22d3ee" stroke-width="2"/>
+              <text x="330" y="224" text-anchor="end" fill="#cbd5e1" font-size="10.5" font-weight="600" class="fm-label">大梅沙海滨</text>
+            </g>
+            <g style="cursor:pointer;" onclick="focusPlace(3)">
+              <circle cx="274" cy="510" r="10" fill="#60a5fa" fill-opacity="0.2"/>
+              <circle cx="274" cy="510" r="4.5" fill="#ffffff" stroke="#60a5fa" stroke-width="2"/>
+              <text x="274" y="530" text-anchor="middle" fill="#cbd5e1" font-size="10.5" font-weight="600" class="fm-label">深圳湾公园</text>
+            </g>
+          </svg>
+        </div>
+
+        <!-- 顶部悬浮毛玻璃栏 -->
+        <div class="fullmap-top">
+          <button class="map-circle-btn" onclick="closeOverlays()">✕</button>
+          <div class="map-ctrl-group">
+            <button class="map-style-btn active" id="ms-dark" onclick="setMapStyle('dark')">暗夜</button>
+            <button class="map-style-btn" id="ms-light" onclick="setMapStyle('light')">浅灰</button>
+            <button class="map-style-btn" id="ms-sat" onclick="setMapStyle('sat')">卫星</button>
+          </div>
+          <button class="map-circle-btn" title="复位全览" onclick="resetMapCamera()">⌖</button>
+        </div>
+
+        <!-- 底部三态悬浮抽屉（默认收起，85%+ 留给地图） -->
+        <div class="map-sheet" id="map-sheet">
+          <div class="sheet-grabber" onclick="toggleMapSheet()"></div>
+          <div class="sheet-head" onclick="toggleMapSheet()">
+            <div>
+              <div style="font-size:14.5px; font-weight:700;" class="tabular" id="sheet-summary">近 30 天 · 17 个地点 · 1,248 km</div>
+              <div style="font-size:11px; color:#94a3b8;">上拉浏览常去地点 · 可分享到 Tesla App</div>
+            </div>
+            <span style="font-size:12px; font-weight:700; color:#38bdf8;" id="sheet-toggle-txt">展开 ▲</span>
+          </div>
+
+          <div class="place-search">搜索地点 · 排序：最常去 ▾</div>
+          <div class="sheet-note">行驶中不提供发送目的地</div>
+          <div class="place-list">
+            <div class="place-item selected" id="place-0" onclick="focusPlace(0)">
+              <div>
+                <div style="font-size:13.5px; font-weight:700;">南山科技园</div>
+                <div style="font-size:11px; color:#94a3b8;" class="tabular">到访 <span id="visits-0">22</span> 次 · 最近 今天</div>
+              </div>
+              <button class="send-car-btn" onclick="event.stopPropagation(); sendToTesla('南山科技园')">发到车机 ↗</button>
+            </div>
+            <div class="place-item" id="place-1" onclick="focusPlace(1)">
+              <div>
+                <div style="font-size:13.5px; font-weight:700;">家 · 宝安中心</div>
+                <div style="font-size:11px; color:#94a3b8;" class="tabular">到访 <span id="visits-1">31</span> 次 · 最近 昨天</div>
+              </div>
+              <button class="send-car-btn" onclick="event.stopPropagation(); sendToTesla('家 · 宝安中心')">发到车机 ↗</button>
+            </div>
+            <div class="place-item" id="place-2" onclick="focusPlace(2)">
+              <div>
+                <div style="font-size:13.5px; font-weight:700;">大梅沙海滨公园</div>
+                <div style="font-size:11px; color:#94a3b8;" class="tabular">到访 <span id="visits-2">1</span> 次 · 最近 昨天</div>
+              </div>
+              <button class="send-car-btn" onclick="event.stopPropagation(); sendToTesla('大梅沙海滨公园')">发到车机 ↗</button>
+            </div>
+            <div class="place-item" id="place-3" onclick="focusPlace(3)">
+              <div>
+                <div style="font-size:13.5px; font-weight:700;">深圳湾公园</div>
+                <div style="font-size:11px; color:#94a3b8;" class="tabular">到访 <span id="visits-3">2</span> 次 · 最近 3 天前</div>
+              </div>
+              <button class="send-car-btn" onclick="event.stopPropagation(); sendToTesla('深圳湾公园')">发到车机 ↗</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 全屏覆盖层 1b: 车辆位置 / 实时驾驶 ==================== -->
+      <div class="overlay-screen" id="overlay-livemap">
+        <div class="fullmap-canvas">
+          <svg width="100%" height="100%" viewBox="0 0 393 852" preserveAspectRatio="xMidYMid slice">
+            <g stroke="#94a3b8" stroke-opacity="0.16" stroke-width="5" fill="none">
+              <path d="M 0 250 L 393 310 M 0 440 L 393 380 M 0 600 L 393 650 M 110 0 L 150 852 M 290 0 L 250 852"/>
+            </g>
+            <path id="lm-route" d="M 60 620 Q 130 560, 150 470 T 200 380" fill="none" stroke="#38bdf8" stroke-width="4.5" stroke-linecap="round"/>
+            <circle cx="200" cy="380" r="20" fill="#38bdf8" fill-opacity="0.22"/>
+            <circle cx="200" cy="380" r="8" fill="#38bdf8" stroke="#ffffff" stroke-width="3"/>
+          </svg>
+        </div>
+        <div class="fullmap-top">
+          <button class="map-circle-btn" onclick="closeOverlays()">✕</button>
+          <span class="glass-pill" style="background:rgba(16,18,23,0.78); color:#f8fafc;" id="lm-title">车辆位置</span>
+          <button class="map-circle-btn" title="回到车辆">⌖</button>
+        </div>
+        <div class="place-panel">
+          <div style="font-size:15px; font-weight:700;" id="lm-place"></div>
+          <div style="font-size:11.5px; color:#94a3b8; margin-top:3px;" id="lm-sub"></div>
+          <div class="gauges tabular" id="lm-gauges">
+            <div><b>86</b>km/h</div><div><b>+24</b>kW</div><div><b>134</b>Wh/km</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 全屏覆盖层 2: 行程详情 ==================== -->
+      <div class="overlay-screen" id="overlay-drive">
+        <div class="modal-header">
+          <button class="icon-btn" onclick="closeOverlays()">‹</button>
+          <span class="modal-title">行程详情</span>
+          <button class="icon-btn" title="分享单次行程卡" onclick="showToast('已生成轻量单次行程分享卡片')">↑</button>
+        </div>
+        <div class="screen-body" style="padding-bottom:30px;">
+          <div class="card" style="padding:0; overflow:hidden; height:200px; position:relative;">
+            <svg width="100%" height="100%" viewBox="0 0 361 200" style="background:var(--map-bg);">
+              <defs>
+                <linearGradient id="drivePathGrad" x1="0" y1="0" x2="1" y2="0">
+                  <stop offset="0%" stop-color="#30d158"/>
+                  <stop offset="50%" stop-color="#38bdf8"/>
+                  <stop offset="100%" stop-color="#ff9f0a"/>
+                </linearGradient>
+              </defs>
+              <path d="M 35 162 C 90 148, 115 62, 190 88 S 280 56, 325 36" fill="none" stroke="url(#drivePathGrad)" stroke-width="4" stroke-linecap="round"/>
+              <circle cx="35" cy="162" r="5" fill="#30d158" stroke="#000" stroke-width="2"/>
+              <circle cx="325" cy="36" r="5.5" fill="#ff9f0a" stroke="#000" stroke-width="2"/>
+            </svg>
+            <div style="position:absolute; left:12px; bottom:12px;" class="glass-pill">科技园 → 万象天地超充站</div>
+          </div>
+
+          <div class="dual-grid tabular">
+            <div class="card" style="padding:12px;">
+              <div class="micro-label">行驶里程</div>
+              <div class="med-num" style="margin-top:4px;">14.2 km</div>
+              <div class="micro-label" style="margin-top:2px;">22 分钟 · 均速 39 km/h</div>
+            </div>
+            <div class="card" style="padding:12px;">
+              <div class="micro-label">平均电耗</div>
+              <div class="med-num" style="margin-top:4px; color:var(--blue-text);">136 Wh/km</div>
+              <div class="micro-label" style="margin-top:2px;">耗电 1.93 kWh (55→52%)</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header" style="margin-bottom:8px;">
+              <span style="font-size:13.5px; font-weight:700;">速度与功率曲线</span>
+              <span class="micro-label tabular">最高 88 km/h</span>
+            </div>
+            <svg width="100%" height="110" viewBox="0 0 320 110">
+              <line x1="0" y1="30" x2="320" y2="30" stroke="currentColor" stroke-opacity="0.08"/>
+              <line x1="0" y1="70" x2="320" y2="70" stroke="currentColor" stroke-opacity="0.08"/>
+              <path d="M 6 95 L 35 62 L 75 40 L 115 58 L 165 22 L 220 35 L 265 65 L 314 96" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-linejoin="round"/>
+              <path d="M 6 82 L 45 54 L 85 75 L 140 38 L 195 72 L 250 48 L 314 84" fill="none" stroke="#30d158" stroke-width="1.8" stroke-opacity="0.75"/>
+            </svg>
+            <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-3);" class="tabular">
+              <span>13:28</span><span>13:39</span><span>13:50</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 全屏覆盖层 3: 充电详情 ==================== -->
+      <div class="overlay-screen" id="overlay-charge">
+        <div class="modal-header">
+          <button class="icon-btn" onclick="closeOverlays()">‹</button>
+          <span class="modal-title">充电详情</span>
+          <button class="icon-btn" title="分享单次充电卡" onclick="showToast('已生成轻量单次充电分享卡片')">↑</button>
+        </div>
+        <div class="screen-body" style="padding-bottom:30px;">
+          <div class="card">
+            <span class="pill amber">⚡ 特斯拉超级充电站</span>
+            <div style="font-size:18px; font-weight:700; margin-top:8px;">万象天地超充站</div>
+            <div class="micro-label tabular" style="margin-top:3px;">12月14日 14:10 – 14:38 · 耗时 28 分钟</div>
+            <div class="metric-strip-3" style="margin-top:14px;">
+              <div class="mini-box"><span class="micro-label">充入电量</span><span class="val tabular" style="color:var(--green-text);">+38.4 kWh</span></div>
+              <div class="mini-box"><span class="micro-label">充电费用</span><span class="val tabular">¥57.6</span></div>
+              <div class="mini-box"><span class="micro-label">充电效率</span><span class="val tabular">95.2%</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header" style="margin-bottom:8px;">
+              <span style="font-size:13.5px; font-weight:700;">功率与电量曲线</span>
+              <span class="micro-label tabular">峰值 168 kW</span>
+            </div>
+            <svg width="100%" height="120" viewBox="0 0 320 120">
+              <path d="M 8 100 Q 130 62, 312 22" fill="none" stroke="#30d158" stroke-width="2.6"/>
+              <path d="M 8 24 L 68 20 Q 160 36, 312 88" fill="none" stroke="#ff9f0a" stroke-width="2.4"/>
+            </svg>
+            <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-3);" class="tabular">
+              <span>22% (14:10)</span><span>55% (14:22)</span><span>78% (14:38)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== 全屏覆盖层 4: 设置与车辆档案 ==================== -->
+      <div class="overlay-screen" id="overlay-settings">
+        <div class="modal-header">
+          <span class="modal-title">设置与车辆档案</span>
+          <button class="icon-btn" onclick="closeOverlays()">✕</button>
+        </div>
+        <div class="screen-body" style="padding-bottom:30px;">
+          <div class="date-header">车辆档案</div>
+          <div class="settings-group">
+            <div class="settings-row"><span>VIN、电池包规格与修正</span><span class="right">松下 76 kWh ›</span></div>
+            <div class="settings-row"><span>软件版本更新记录</span><span class="right">2026.26.4 ›</span></div>
+          </div>
+
+          <div class="date-header">连接与同步</div>
+          <div class="settings-group">
+            <div class="settings-row"><span>Tessalytics Backend 服务器</span><span class="right" style="color:var(--green-text);">已连接 ›</span></div>
+            <div class="settings-row"><span>网页看板扫码配对</span><span class="right">去扫码 ›</span></div>
+            <div class="settings-row"><span>重新同步历史数据</span><span class="right">›</span></div>
+          </div>
+
+          <div class="date-header">偏好与通知</div>
+          <div class="settings-group">
+            <div class="settings-row"><span>外观主题</span><span class="right" id="set-theme-txt">暗夜旗舰 ›</span></div>
+            <div class="settings-row"><span>行驶图表</span><span class="right">功率 · 速度 ›</span></div>
+            <div class="settings-row"><span>单位与语言</span><span class="right">公制 · 简体中文 ›</span></div>
+            <div class="settings-row"><span>本地提醒（充满/低电/更新）</span><span class="right">已开启 ›</span></div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </main>
+
+<script>
+  const cars = [
+    {
+      name: 'Model Y',
+      socChg: '64%', rangeChg: '338 km', eta: '14:15 充至 80%', rem: '约 8 分钟',
+      power: '142 kW', added: '+25.1 kWh', addedPct: '+35% 电量', addedKm: '+185 km', va: '392 V · 362 A',
+      start: '起充 29% · 13:52', limit: 80, milestones: [['70%', '14:10'], ['80% · 上限', '14:15']], barChg: 64,
+      socPark: '78%', rangePark: '412 km', odo: '38,420 km', place: '南山科技园 · 地下车库 B2',
+      tyres: ['2.9', '2.9', '2.9', '2.8'],
+      latest: '科技园 → 万象天地超充站',
+      footprint: { '30天': [17, '1,248'], '今年': [36, '14,820'], '全部': [42, '38,420'] }
+    },
+    {
+      name: 'Model 3',
+      socChg: '82%', rangeChg: '446 km', eta: '14:14 充至 90%', rem: '约 7 分钟',
+      power: '58 kW', added: '+18.2 kWh', addedPct: '+30% 电量', addedKm: '+163 km', va: '398 V · 146 A',
+      start: '起充 52% · 13:46', limit: 90, milestones: [['90% · 上限', '14:14']], barChg: 82,
+      socPark: '91%', rangePark: '495 km', odo: '19,840 km', place: '家 · 宝安中心地库 A08',
+      tyres: ['2.8', '2.8', '2.9', '2.9'],
+      latest: '宝安机场 → 家 · 宝安中心',
+      footprint: { '30天': [9, '640'], '今年': [21, '7,930'], '全部': [27, '19,840'] }
+    }
+  ];
+  const visits = { '30天': [22, 31, 1, 2], '今年': [108, 182, 6, 11], '全部': [128, 214, 9, 17] };
+  const periodNames = { '30天': '近 30 天', '今年': '今年', '全部': '全部' };
+
+  let activeCar = 0;
+  let carState = 'charging';
+  let tyreWarn = false;
+  let sheetState = 'collapsed';
+  let period = '30天';
+
+  function setTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    document.getElementById('btn-theme-dark').classList.toggle('active', theme === 'dark');
+    document.getElementById('btn-theme-light').classList.toggle('active', theme === 'light');
+    document.getElementById('set-theme-txt').textContent = theme === 'dark' ? '暗夜旗舰 ›' : '通透浅色 ›';
+  }
+
+  function selectCar(idx) {
+    activeCar = idx;
+    document.querySelectorAll('.car-pill').forEach((el, i) => {
+      el.classList.toggle('active', i === idx);
+    });
+    // 只有当前车辆连着实时流；其他车辆显示上次状态的时间
+    cars.forEach((_, i) => {
+      document.getElementById(`car${i}-dot`).className = 'live-dot ' + (i === idx ? 'green pulse' : 'gray');
+      document.getElementById(`car${i}-age`).classList.toggle('hidden', i === idx);
+    });
+    const c = cars[idx];
+    document.getElementById('chg-soc').textContent = c.socChg;
+    document.getElementById('chg-range').textContent = c.rangeChg;
+    document.getElementById('chg-eta').textContent = c.eta;
+    document.getElementById('chg-rem').textContent = c.rem;
+    document.getElementById('chg-power').textContent = c.power;
+    document.getElementById('chg-added').textContent = c.added;
+    document.getElementById('chg-bar').style.width = c.barChg + '%';
+    document.getElementById('chg-added-pct').textContent = c.addedPct;
+    document.getElementById('chg-added-km').textContent = c.addedKm;
+    document.getElementById('chg-va').textContent = c.va;
+    document.getElementById('chg-start').textContent = c.start;
+    document.getElementById('chg-limit').style.left = c.limit + '%';
+    document.getElementById('chg-limit-txt').textContent = `充电上限 ${c.limit}%`;
+    document.getElementById('chg-hover-val').textContent = `现在 ${c.socChg} · ${c.power}`;
+    document.getElementById('chg-milestones').innerHTML = c.milestones
+      .map(([level, time]) => `<div class="milestone-chip"><b>${level}</b><span>${time}</span></div>`).join('');
+
+    document.getElementById('park-soc').textContent = c.socPark;
+    document.getElementById('park-range').textContent = c.rangePark;
+    document.getElementById('park-bar').style.width = parseInt(c.socPark) + '%';
+    document.getElementById('park-odo').textContent = c.odo;
+    document.getElementById('park-place').textContent = c.place;
+    document.getElementById('latest-drive-title').textContent = c.latest;
+    updateFootprint();
+
+    updateTyres();
+    showToast(`已切换至 ${c.name}`);
+  }
+
+  function setCarState(state) {
+    carState = state;
+    switchTab('now');
+    ['charging', 'parked', 'driving'].forEach(s => {
+      document.getElementById('hero-' + s).classList.toggle('hidden', s !== state);
+      document.getElementById('btn-state-' + s).classList.toggle('active', s === state);
+    });
+    document.querySelector('.iphone-screen').classList.toggle('is-driving', state === 'driving');
+    document.getElementById('tyre-age').textContent = state === 'parked' ? 'bar · 上次清醒时 · 2 小时前' : 'bar · 刚刚';
+  }
+
+  function toggleTyreWarn() {
+    tyreWarn = !tyreWarn;
+    document.getElementById('btn-tyre-warn').classList.toggle('warn-active', tyreWarn);
+    updateTyres();
+  }
+
+  function updateTyres() {
+    const c = cars[activeCar];
+    const flCell = document.getElementById('tyre-fl');
+    const flVal = document.getElementById('tyre-fl-val');
+    const wheelFl = document.getElementById('wheel-fl');
+    const pill = document.getElementById('tyre-status-pill');
+
+    flVal.textContent = tyreWarn ? '2.2' : c.tyres[0];
+    document.getElementById('tyre-rl-val').textContent = c.tyres[1];
+    document.getElementById('tyre-fr-val').textContent = c.tyres[2];
+    document.getElementById('tyre-rr-val').textContent = c.tyres[3];
+
+    flCell.classList.toggle('warn', tyreWarn);
+    wheelFl.setAttribute('fill', tyreWarn ? 'var(--amber)' : 'var(--green)');
+    pill.textContent = tyreWarn ? '⚠ 左前告警' : '正常';
+    pill.className = tyreWarn ? 'pill amber' : 'pill green';
+    pill.style.padding = '2px 7px';
+    pill.style.fontSize = '10px';
+  }
+
+  function switchTab(tab) {
+    closeOverlays();
+    ['now', 'log', 'insights'].forEach(t => {
+      document.getElementById('tab-' + t).classList.toggle('hidden', t !== tab);
+      document.getElementById('tabbtn-' + t).classList.toggle('active', t === tab);
+    });
+  }
+
+  function setLogMode(mode) {
+    document.getElementById('seg-drives').classList.toggle('active', mode === 'drives');
+    document.getElementById('seg-charges').classList.toggle('active', mode === 'charges');
+    document.getElementById('log-drives').classList.toggle('hidden', mode !== 'drives');
+    document.getElementById('log-charges').classList.toggle('hidden', mode !== 'charges');
+  }
+
+  function updateFootprint() {
+    const [places, km] = cars[activeCar].footprint[period];
+    document.getElementById('fp-stat-places').textContent = `${periodNames[period]} ${places} 个地点`;
+    document.getElementById('fp-stat-dist').textContent = `${km} km · 点击全屏浏览`;
+    document.getElementById('sheet-summary').textContent = `${periodNames[period]} · ${places} 个地点 · ${km} km`;
+    visits[period].forEach((n, i) => { document.getElementById('visits-' + i).textContent = n; });
+  }
+
+  function setPeriod(btn, label) {
+    period = label;
+    updateFootprint();
+    btn.parentElement.querySelectorAll('.seg-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const map = {
+      '30天': ['¥248', '312 kWh · ¥0.79/度', '139', 'Wh/km · 1,248 km'],
+      '今年': ['¥2,640', '3,410 kWh · ¥0.77/度', '142', 'Wh/km · 14,820 km'],
+      '全部': ['¥6,190', '7,840 kWh · ¥0.79/度', '141', 'Wh/km · 38,420 km']
+    }[label];
+    document.getElementById('ins-cost').textContent = map[0];
+    document.getElementById('ins-kwh').textContent = map[1];
+    document.getElementById('ins-eff').textContent = map[2];
+    document.getElementById('ins-dist').textContent = map[3];
+  }
+
+  function closeOverlays() {
+    document.querySelectorAll('.overlay-screen').forEach(el => el.classList.remove('open'));
+  }
+  function openFootprintMap() { closeOverlays(); document.getElementById('overlay-footprint').classList.add('open'); }
+  function openLiveMap(mode) {
+    closeOverlays();
+    const driving = mode === 'driving';
+    document.getElementById('lm-title').textContent = driving ? '实时驾驶' : '车辆位置';
+    document.getElementById('lm-place').textContent = driving ? '北环大道 · 西行' : cars[activeCar].place;
+    document.getElementById('lm-sub').textContent = driving ? '本次 18.4 km · 24 分钟' : '上次清醒时的位置 · 2 小时前';
+    document.getElementById('lm-route').style.display = driving ? '' : 'none';
+    document.getElementById('lm-gauges').style.display = driving ? '' : 'none';
+    document.getElementById('overlay-livemap').classList.add('open');
+  }
+  function openDriveDetail() { closeOverlays(); document.getElementById('overlay-drive').classList.add('open'); }
+  function openChargeDetail() { closeOverlays(); document.getElementById('overlay-charge').classList.add('open'); }
+  function openSettings() { closeOverlays(); document.getElementById('overlay-settings').classList.add('open'); }
+
+  function setMapStyle(style) {
+    const canvas = document.getElementById('fullmap-canvas');
+    canvas.className = 'fullmap-canvas' + (style === 'light' ? ' style-light' : style === 'sat' ? ' style-sat' : '');
+    ['dark', 'light', 'sat'].forEach(s => {
+      document.getElementById('ms-' + s).classList.toggle('active', s === style);
+    });
+    document.getElementById('fm-water').setAttribute('fill', style === 'light' ? '#cfe2f3' : style === 'sat' ? '#082026' : '#0d1a2c');
+    document.querySelectorAll('.fm-label').forEach(el => {
+      el.setAttribute('fill', style === 'light' ? '#0f172a' : '#f8fafc');
+    });
+  }
+
+  const placeTransforms = [
+    'scale(1.55) translate(0px, 45px)',
+    'scale(1.65) translate(115px, -60px)',
+    'scale(1.65) translate(-120px, 155px)',
+    'scale(1.6) translate(-65px, -85px)'
+  ];
+  function focusPlace(idx) {
+    document.getElementById('fullmap-svg').style.transform = placeTransforms[idx];
+    document.querySelectorAll('.place-item').forEach((el, i) => el.classList.toggle('selected', i === idx));
+    setMapSheet('medium');
+  }
+  function resetMapCamera() {
+    document.getElementById('fullmap-svg').style.transform = 'scale(1) translate(0, 0)';
+  }
+  function setMapSheet(state) {
+    sheetState = state;
+    const sheet = document.getElementById('map-sheet');
+    sheet.classList.toggle('medium', state === 'medium');
+    sheet.classList.toggle('large', state === 'large');
+    document.getElementById('sheet-toggle-txt').textContent = state === 'large' ? '收起 ▼' : '展开 ▲';
+  }
+  function toggleMapSheet() {
+    setMapSheet({ collapsed: 'medium', medium: 'large', large: 'collapsed' }[sheetState]);
+  }
+
+  // 只能确认分享面板已打开，无法得知是否送达车机
+  function sendToTesla(place) {
+    showToast(`已打开分享面板，请选择 Tesla`);
+  }
+
+  let toastTimer;
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), 2100);
+  }
+</script>
+</body>
+</html>

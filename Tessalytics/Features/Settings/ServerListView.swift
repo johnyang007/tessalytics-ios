@@ -1,68 +1,40 @@
 import SwiftUI
 
-/// The configured servers, with somewhere to rename or remove one.
-///
-/// Adding was the only thing the settings screen could do to a server: renaming
-/// was impossible and removal was buried in a data-management section, which put
-/// a destructive action next to "erase everything" and gave a mistyped name no
-/// remedy at all.
-struct ServerListSection: View {
+/// The configured servers, with somewhere to rename, switch to or remove one.
+struct ServerListView: View {
     @Environment(AppEnvironment.self) private var environment
-    @Binding var editing: ServerProfile?
-    let onAdd: () -> Void
+    @State private var isAdding = false
 
     var body: some View {
-        Section {
-            ForEach(environment.profiles) { profile in
-                Button {
-                    editing = profile
-                } label: {
-                    ServerRow(
-                        profile: profile,
-                        isActive: environment.selectedProfile?.id == profile.id
-                    )
+        SettingsPage {
+            Section {
+                ForEach(environment.profiles) { profile in
+                    NavigationLink {
+                        EditServerView(profile: profile)
+                    } label: {
+                        let isActive = environment.selectedProfile?.id == profile.id
+                        SettingsLabel(
+                            title: profile.name,
+                            symbol: isActive ? "checkmark" : "server.rack",
+                            tone: isActive ? .charge : .neutral,
+                            detail: profile.baseURL.host() ?? profile.baseURL.absoluteString
+                        )
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(profile.name)
+                        .accessibilityValue(isActive ? "Active server" : "Not active")
+                    }
+                    .accessibilityIdentifier("server-row-\(profile.id.uuidString)")
                 }
-                .accessibilityIdentifier("server-row-\(profile.id.uuidString)")
+                Button { isAdding = true } label: {
+                    SettingsLabel(title: "Add server", symbol: "plus")
+                }
+                .accessibilityIdentifier("add-server")
+            } footer: {
+                SettingsNote("Tap a server to rename it, switch to it, or remove it.")
             }
-            Button(action: onAdd) {
-                Label("Add server", systemImage: "plus.circle.fill")
-            }
-            .accessibilityIdentifier("add-server")
-        } header: {
-            Label("Servers", systemImage: "server.rack")
-        } footer: {
-            Text("Tap a server to rename it, switch to it, or remove it.")
         }
-    }
-}
-
-private struct ServerRow: View {
-    let profile: ServerProfile
-    let isActive: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: isActive ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(isActive ? TessalyticsTheme.positive : TessalyticsTheme.steel)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(profile.name)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(profile.baseURL.host() ?? profile.baseURL.absoluteString)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.tertiary)
-                .accessibilityHidden(true)
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(profile.name)
-        .accessibilityValue(isActive ? "Active server" : "Not active")
+        .navigationTitle("Servers")
+        .sheet(isPresented: $isAdding) { AddServerView() }
     }
 }
 
@@ -70,20 +42,26 @@ private struct ServerRow: View {
 struct EditServerView: View {
     @Environment(AppEnvironment.self) private var environment
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
 
     let profile: ServerProfile
 
-    @State private var name = ""
+    @State private var name: String
     @State private var confirmsRemoval = false
-    @State private var working = false
+    @State private var isWorking = false
     @State private var message: String?
+
+    init(profile: ServerProfile) {
+        self.profile = profile
+        _name = State(initialValue: profile.name)
+    }
 
     private var isActive: Bool { environment.selectedProfile?.id == profile.id }
     private var trimmed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSave: Bool { !trimmed.isEmpty && trimmed != profile.name }
 
     var body: some View {
-        Form {
+        SettingsPage {
             Section {
                 TextField("Name", text: $name)
                     .textInputAutocapitalization(.words)
@@ -91,13 +69,12 @@ struct EditServerView: View {
             } header: {
                 Text("Name")
             } footer: {
-                Text("A label for this iPhone only. The server is not contacted.")
+                SettingsNote("A label for your own devices. The server is not contacted.")
             }
 
             Section("Address") {
-                LabeledContent("URL", value: profile.baseURL.absoluteString)
-                    .textSelection(.enabled)
-                LabeledContent("Authentication", value: profile.authenticationMethod.title)
+                DetailRow(title: "URL", value: profile.baseURL.absoluteString)
+                DetailRow(title: "Authentication", value: profile.authenticationMethod.title)
             }
 
             if !isActive {
@@ -105,66 +82,246 @@ struct EditServerView: View {
                     Button {
                         perform { await environment.selectProfile(profile) }
                     } label: {
-                        Label("Make active", systemImage: "checkmark.circle")
+                        SettingsLabel(title: "Make active", symbol: "checkmark")
                     }
                     .accessibilityIdentifier("activate-server")
                 }
             }
 
             Section {
-                Button(role: .destructive) {
-                    confirmsRemoval = true
-                } label: {
-                    Label("Remove this server", systemImage: "trash")
+                Button(role: .destructive) { confirmsRemoval = true } label: {
+                    SettingsLabel(title: "Remove this server", symbol: "trash.fill", tone: .alert)
                 }
                 .accessibilityIdentifier("remove-server")
             } footer: {
-                Text("Removes the local copy only. Your server keeps everything.")
+                SettingsNote("Removes the local copy only. Your server keeps everything.")
             }
 
             if let message {
-                Section { Text(message).foregroundStyle(TessalyticsTheme.critical) }
+                Section { SettingsMessage(text: message, tone: .alert, symbol: "exclamationmark.triangle.fill") }
             }
         }
         .navigationTitle(profile.name)
         .navigationBarTitleDisplayMode(.inline)
-        .disabled(working)
+        .disabled(isWorking)
+        .overlay { if isWorking { WorkingOverlay() } }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
-                    do {
-                        try environment.renameProfile(profile, to: trimmed)
-                        dismiss()
-                    } catch {
-                        message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-                    }
-                }
-                .disabled(!canSave)
+                Button("Save") { perform { try environment.renameProfile(profile, to: trimmed) } }
+                    .disabled(!canSave)
             }
         }
+        // Names what is being removed: "Remove" with no subject is how the wrong
+        // server gets deleted.
         .confirmationDialog(
-            "Remove \(profile.name)?",
-            isPresented: $confirmsRemoval,
-            titleVisibility: .visible
+            Text(locale.appFormat("Remove %@?", profile.name)), isPresented: $confirmsRemoval, titleVisibility: .visible
         ) {
-            Button("Remove server", role: .destructive) {
-                perform { try? await environment.deleteProfile(profile) }
+            Button("Remove Server", role: .destructive) {
+                perform { try await environment.deleteProfile(profile) }
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Its synchronized data and credentials are deleted from this iPhone.")
-        }
-        .task {
-            if name.isEmpty { name = profile.name }
+            Text("Deletes this server's history and credentials from this device.")
         }
     }
 
-    private func perform(_ work: @escaping () async -> Void) {
-        working = true
+    /// A silent failure here is the worst outcome: the owner believes the data is
+    /// gone when it is not. So the page only closes when the work succeeded.
+    private func perform(_ work: @escaping () async throws -> Void) {
         Task {
-            await work()
-            working = false
-            dismiss()
+            isWorking = true
+            defer { isWorking = false }
+            do {
+                try await work()
+                dismiss()
+            } catch {
+                message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+            }
         }
+    }
+}
+
+/// The questions that identify a server, as groups in a settings page.
+struct ServerConnectionSections: View {
+    @Environment(\.locale) private var locale
+    @Bindable var model: ServerConnectionModel
+
+    var body: some View {
+        Section {
+            TextField("Profile name", text: $model.draft.name)
+                .textContentType(.nickname)
+                .accessibilityIdentifier("connection-name")
+            TextField("https://example.com", text: $model.draft.serverURL)
+                .textContentType(.URL)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .keyboardType(.URL)
+                .accessibilityIdentifier("connection-url")
+            Toggle("Allow insecure HTTP", isOn: $model.draft.allowsLocalHTTP)
+                .tint(Tone.live.fill)
+        } header: {
+            Text("Tessalytics Backend")
+        } footer: {
+            SettingsNote("The backend's address, not TeslaMate's or Grafana's. HTTPS is strongly recommended; HTTP sends tokens and vehicle data unencrypted.")
+        }
+
+        Section {
+            Picker("Method", selection: $model.draft.authenticationMethod) {
+                ForEach(AuthenticationMethod.allCases) { Text(locale.appString($0.title)).tag($0) }
+            }
+            switch model.draft.authenticationMethod {
+            case .bearer:
+                SecureField("Bearer token", text: $model.draft.token)
+                    .textContentType(.password)
+            case .basic:
+                TextField("Username", text: $model.draft.username)
+                    .textContentType(.username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                SecureField("Password", text: $model.draft.password)
+                    .textContentType(.password)
+            case .none:
+                SettingsMessage(
+                    text: "Use only on a trusted network or VPN.", tone: .fast, symbol: "exclamationmark.triangle.fill"
+                )
+            }
+        } header: {
+            Text("Authentication")
+        } footer: {
+            SettingsNote("Credentials are kept only in the Keychain.")
+        }
+        .disabled(model.isTesting)
+
+        if let message = model.errorMessage {
+            Section {
+                SettingsMessage(text: message, tone: .alert, symbol: "exclamationmark.triangle.fill")
+                SettingsMessage(text: "Check the backend is running and reachable, and that the token is correct.")
+            }
+            .accessibilityIdentifier("connection-error")
+        }
+    }
+}
+
+/// What the connection test found.
+struct ConnectionChecks: View {
+    @Environment(\.locale) private var locale
+    let result: ConnectionTestResult
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            check("Server reachable", result.reachable)
+            check("Authentication accepted", result.authenticated)
+            check("Tessalytics Backend detected", result.compatible)
+            check(
+                result.vehicleCount == 1
+                    ? locale.appString("1 vehicle found")
+                    : locale.appFormat("%@ vehicles found", "\(result.vehicleCount)"),
+                result.vehicleCount > 0
+            )
+        }
+    }
+
+    private func check(_ title: String, _ passed: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: passed ? "checkmark.circle.fill" : "xmark.circle.fill")
+                .foregroundStyle(passed ? Tone.charge.text : Tone.alert.text)
+            Text(locale.appString(title)).foregroundStyle(DS.textPrimary)
+        }
+        .textRole(.body)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(locale.appString(title))
+        .accessibilityValue(passed ? "Passed" : "Failed")
+    }
+}
+
+struct AddServerView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = ServerConnectionModel()
+
+    var body: some View {
+        NavigationStack {
+            SettingsPage {
+                ServerConnectionSections(model: model)
+                if let result = model.result, result.compatible {
+                    Section("Connection verified") { ConnectionChecks(result: result).padding(.vertical, 6) }
+                }
+                Section {
+                    Button { Task { await model.test() } } label: {
+                        Text(model.isTesting ? "Testing securely…" : "Test Connection")
+                    }
+                    .buttonStyle(.quiet)
+                    .disabled(model.isTesting)
+                    .accessibilityIdentifier("test-connection")
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                }
+            }
+            .navigationTitle("Add server")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        Task { if await model.save(to: environment) { dismiss() } }
+                    }
+                    .disabled(!model.isVerified || model.isSaving)
+                    .accessibilityIdentifier("save-profile")
+                }
+            }
+        }
+        .interactiveDismissDisabled(model.isSaving)
+    }
+}
+
+/// How current the downloaded history is, and the way to start it over.
+struct HistorySyncView: View {
+    @Environment(AppEnvironment.self) private var environment
+    @Environment(\.locale) private var locale
+    @State private var confirmsResync = false
+    @State private var isWorking = false
+
+    static func summary(_ environment: AppEnvironment, locale: Locale) -> String {
+        if environment.isSyncingHistory { return locale.appString("Downloading now") }
+        guard let last = environment.lastHistorySync else { return locale.appString("Not downloaded yet") }
+        return locale.appFormat("Updated %@", last.formatted(.relative(presentation: .named).locale(locale)))
+    }
+
+    var body: some View {
+        SettingsPage {
+            Section {
+                DetailRow(title: "Status", value: Self.summary(environment, locale: locale))
+                if let message = environment.lastError, environment.isOffline {
+                    SettingsMessage(text: message, tone: .fast, symbol: "wifi.slash")
+                }
+            } footer: {
+                SettingsNote("New drives and charges are fetched while the app is open.")
+            }
+            Section {
+                Button { confirmsResync = true } label: {
+                    SettingsLabel(title: "Re-sync history", symbol: "arrow.clockwise")
+                }
+                .disabled(isWorking || environment.selectedVehicle == nil)
+                .accessibilityIdentifier("resync-history")
+            } footer: {
+                SettingsNote("Clears the cached history and downloads it again.")
+            }
+        }
+        .navigationTitle("History sync")
+        .navigationBarTitleDisplayMode(.inline)
+        .overlay { if isWorking { WorkingOverlay() } }
+        .confirmationDialog("Re-sync history?", isPresented: $confirmsResync, titleVisibility: .visible) {
+            Button("Re-sync") {
+                Task {
+                    isWorking = true
+                    await environment.resyncFromScratch()
+                    isWorking = false
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Clears the cached history and downloads it again.")
+        }
+        .accessibilityIdentifier("history-sync-screen")
     }
 }

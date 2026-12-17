@@ -39,55 +39,43 @@ struct PreparingView: View {
     }
 
     var body: some View {
-        TessalyticsScreen {
-            VStack(spacing: 28) {
-                Spacer(minLength: 0)
-
-                VStack(spacing: 10) {
-                    // Not a car with a warning triangle on it, which is what
-                    // the first choice here turned out to look like at a glance.
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 40))
-                        .foregroundStyle(TessalyticsTheme.accent)
-                        .symbolRenderingMode(.hierarchical)
-                        .accessibilityHidden(true)
-                    Text("Getting your history")
-                        .font(.title2.bold())
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-
-                SurfaceCard {
-                    VStack(alignment: .leading, spacing: 14) {
-                        ForEach(steps, id: \.self) { step in
-                            StepRow(
-                                title: step.title,
-                                detail: detail(for: step),
-                                state: state(of: step)
-                            )
-                        }
-                    }
-                }
-                .tessalyticsReadableWidth(420)
-
-                Text("This happens once. Later launches only fetch what is new.")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-                    .multilineTextAlignment(.center)
-
-                if canSkip {
-                    Button("Continue without waiting", action: onSkip)
-                        .font(.subheadline.weight(.semibold))
-                        .accessibilityIdentifier("skip-preparing")
-                        .accessibilityHint("Opens the app now. The rest downloads in the background.")
-                }
-
-                Spacer(minLength: 0)
+        DetailPage(maximumWidth: 420) {
+            VStack(spacing: 10) {
+                // Not a car with a warning triangle on it, which is what the
+                // first choice here turned out to look like at a glance.
+                Image(systemName: "arrow.down.circle")
+                    .font(.system(size: 44))
+                    .foregroundStyle(Tone.live.text)
+                    .accessibilityHidden(true)
+                Text("Getting your history")
+                    .textRole(.reading)
+                    .foregroundStyle(DS.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                Text(subtitle).textRole(.body).foregroundStyle(DS.textSecondary)
             }
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .tessalyticsScreenPadding()
+            .padding(.top, 48)
+            .padding(.bottom, 16)
+
+            GlassCard(spacing: 14) {
+                ForEach(steps, id: \.self) { step in
+                    StepRow(title: step.title, detail: detail(for: step), state: state(of: step))
+                }
+            }
+
+            Text("This happens once. Later launches only fetch what is new.")
+                .textRole(.caption)
+                .foregroundStyle(DS.textTertiary)
+                .multilineTextAlignment(.center)
+                .padding(.vertical, 8)
+
+            if canSkip {
+                Button("Continue without waiting", action: onSkip)
+                    .buttonStyle(.quiet)
+                    .accessibilityIdentifier("skip-preparing")
+                    .accessibilityHint("Opens the app now. The rest downloads in the background.")
+            }
         }
         .task {
             try? await Task.sleep(for: Self.skipAfter)
@@ -100,7 +88,7 @@ struct PreparingView: View {
     }
 
     private var subtitle: String {
-        guard let serverName = serverName?.nilIfEmpty else { return "Reading your TeslaMate server." }
+        guard let serverName = serverName?.nilIfEmpty else { return AppText.string("Reading your TeslaMate server.") }
         return AppText.format("Reading %@.", serverName)
     }
 
@@ -115,11 +103,9 @@ struct PreparingView: View {
     }
 
     private var spokenProgress: String {
-        var parts = [progress.step.title]
-        if progress.isCountingHistory, progress.drives + progress.charges > 0 {
-            parts.append("\(progress.drives) drives and \(progress.charges) charges so far")
-        }
-        return parts.joined(separator: ", ")
+        [AppText.string(progress.step.title), detail(for: progress.step).map(AppText.string)]
+            .compactMap { $0 }
+            .joined(separator: ", ")
     }
 }
 
@@ -138,15 +124,15 @@ private struct StepRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(locale.appString(title))
-                    .font(.subheadline.weight(state == .running ? .semibold : .regular))
-                    .foregroundStyle(state == .waiting ? .secondary : .primary)
+                    .textRole(.body)
+                    .foregroundStyle(state == .waiting ? DS.textTertiary : DS.textPrimary)
                 if let detail {
                     Text(locale.appString(detail))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .textRole(.caption)
+                        .foregroundStyle(DS.textSecondary)
                         // The counter changes several times a second on a large
                         // history; without this the row jitters as digits land.
-                        .contentTransition(.numericText())
+                        .rollingNumber(detail)
                 }
             }
             Spacer(minLength: 0)
@@ -158,12 +144,12 @@ private struct StepRow: View {
         switch state {
         case .done:
             Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(TessalyticsTheme.positive)
+                .foregroundStyle(Tone.charge.text)
         case .running:
             ProgressView().controlSize(.small)
         case .waiting:
             Image(systemName: "circle")
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(DS.textTertiary)
         }
     }
 }

@@ -33,8 +33,7 @@ Rationale:
   cached in the app container.
 - Credentials are stored in Keychain and are not sent to the Tessalytics
   developer.
-- Optional Owner API requests go directly to the service the user explicitly
-  configures.
+- Maps and place names come from Apple Maps.
 
 If telemetry, crash reporting, a hosted proxy, or any third-party SDK is added,
 reassess this answer before submission.
@@ -72,7 +71,7 @@ Recommended for this open-source release, subject to account-holder approval:
 
 ## App Review access
 
-The reviewer needs a sanitized TeslaMateApi environment to inspect the primary
+The reviewer needs a sanitized Tessalytics Backend environment to inspect the primary
 features. Enter these only in the private App Review Information fields:
 
 - Complete contact name, phone number, and email
@@ -80,6 +79,4 @@ features. Enter these only in the private App Review Information fields:
 - Expiring Bearer credential for that server
 - The instructions from `review-notes.md`
 
-Do not provide a production server, real routes, precise locations, VINs, or an
-Owner API refresh token. Direct Owner API connectivity is optional and is not
-required to review the core app.
+Do not provide a production server, real routes, precise locations, or VINs.

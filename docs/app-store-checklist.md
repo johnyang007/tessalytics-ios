@@ -1,5 +1,17 @@
 # App Store checklist
 
+## 2.0.0
+
+- [ ] Choose the team and bundle identifier this fork ships under
+- [ ] Retake both screenshot sets if a page changed since they were captured
+- [ ] Publish the updated `PRIVACY.md` at the privacy-policy URL
+- [ ] Tell owners to disconnect Owner API in 1.x before installing a build signed by another team
+- [ ] Walk through onboarding, the three tabs, maps and charts with VoiceOver on a device
+- [ ] Compare one real route in mainland China with the road beneath it
+- [ ] Archive, validate and upload
+
+## 1.x record (original project)
+
 - [x] Confirm bundle identifier `com.echocool.Tessalytics` and automatic signing for team `P8FYZDZ6AA`
 - [x] Confirm iOS 18 minimum deployment target and iPhone-only device family
 - [x] Capture and upload five current 6.9-inch App Store screenshots using sanitized demo data

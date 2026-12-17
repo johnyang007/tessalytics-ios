@@ -126,4 +126,35 @@ final class LocalizationTests: XCTestCase {
         XCTAssertNil(AppLanguage.system.localizationCode)
         XCTAssertEqual(AppLanguage.simplifiedChinese.localizationCode, "zh-Hans")
     }
+
+    /// Choosing a language says nothing about where somebody lives or whether
+    /// their clock counts to twelve.
+    func testChoosingALanguageKeepsTheRegionAndTheClock() throws {
+        let phone = Locale(identifier: "en_GB")
+        let german = try XCTUnwrap(AppLanguage.german.locale(keepingRegionOf: phone))
+        XCTAssertEqual(german.region?.identifier, "GB")
+        XCTAssertEqual(german.hourCycle, phone.hourCycle)
+        XCTAssertEqual(german.appString("Settings"), "Einstellungen")
+        XCTAssertNil(AppLanguage.system.locale(keepingRegionOf: phone))
+    }
+
+    /// The script decides, not the region: a reader of simplified Chinese in
+    /// Taiwan did choose simplified Chinese.
+    func testTheChosenScriptOutranksTheRegion() throws {
+        let taiwan = Locale(identifier: "en_TW"), mainland = Locale(identifier: "en_CN")
+        let simplified = try XCTUnwrap(AppLanguage.simplifiedChinese.locale(keepingRegionOf: taiwan))
+        let traditional = try XCTUnwrap(AppLanguage.traditionalChinese.locale(keepingRegionOf: mainland))
+        XCTAssertEqual(simplified.appString("Settings"), "设置")
+        XCTAssertEqual(traditional.appString("Settings"), "設定")
+    }
+
+    func testDatesAndDurationsAreInTheChosenLanguage() {
+        let before = AppText.locale
+        defer { AppText.locale = before }
+        AppText.locale = Locale(identifier: "de_DE")
+        let october = Date(timeIntervalSince1970: 1_792_000_000)
+        XCTAssertTrue(october.appFormatted(date: .long, time: .omitted).contains("Oktober"))
+        XCTAssertTrue(ValueFormatting.duration(minutes: 73).contains("Std"), ValueFormatting.duration(minutes: 73))
+        XCTAssertEqual(ValueFormatting.duration(minutes: nil), "Nicht verfügbar")
+    }
 }

@@ -20,14 +20,24 @@ enum HistoryCoverage {
     /// alone cannot tell them apart.
     static func summary(of dates: [Date], now: Date = .now) -> String? {
         guard let oldest = dates.min() else {
-            return "No completed drives or charges recorded yet."
+            return AppText.string("No completed drives or charges recorded yet.")
         }
         let days = Calendar.current.dateComponents([.day], from: oldest, to: now).day ?? 0
         guard days < settledDays || dates.count < settledEvents else { return nil }
 
-        let events = "\(dates.count) drive\(dates.count == 1 ? "" : "s") and charge\(dates.count == 1 ? "" : "s")"
-        return days < 1
-            ? "\(events), all from today."
-            : "\(events) over \(days) day\(days == 1 ? "" : "s")."
+        // Whole sentences, one per case: a translator cannot do anything with an
+        // "s" glued onto the end.
+        if dates.count == 1 {
+            switch days {
+            case ..<1: return AppText.string("1 drive or charge, from today.")
+            case 1: return AppText.string("1 drive or charge since yesterday.")
+            default: return AppText.format("1 drive or charge over %@ days.", "\(days)")
+            }
+        }
+        switch days {
+        case ..<1: return AppText.format("%@ drives and charges, all from today.", "\(dates.count)")
+        case 1: return AppText.format("%@ drives and charges since yesterday.", "\(dates.count)")
+        default: return AppText.format("%1$@ drives and charges over %2$@ days.", "\(dates.count)", "\(days)")
+        }
     }
 }

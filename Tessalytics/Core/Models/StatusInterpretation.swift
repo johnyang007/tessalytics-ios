@@ -31,12 +31,6 @@ extension VehicleStatus {
         }
     }
 
-    /// How long the car has held its current state, when reported.
-    var stateDuration: TimeInterval? {
-        guard let since = stateSince?.value else { return nil }
-        let elapsed = Date.now.timeIntervalSince(since)
-        return elapsed > 60 ? elapsed : nil
-    }
 }
 
 extension StatusBatteryDTO {
@@ -50,7 +44,6 @@ extension StatusBatteryDTO {
         return nil
     }
 
-    var reportedUsableLevel: Int? { batteryLevel == nil ? nil : usableBatteryLevel }
 }
 
 extension StatusChargingDTO {
@@ -60,8 +53,6 @@ extension StatusChargingDTO {
     var reportedPower: Double? { (chargerPower ?? 0) > 0 ? chargerPower : nil }
     var reportedEnergyAdded: Double? { (chargeEnergyAdded ?? 0) > 0 ? chargeEnergyAdded : nil }
     var reportedTimeToFull: Double? { (timeToFullCharge ?? 0) > 0 ? timeToFullCharge : nil }
-    var reportedVoltage: Int? { (chargerVoltage ?? 0) > 0 ? chargerVoltage : nil }
-    var reportedCurrent: Double? { (chargerActualCurrent ?? 0) > 0 ? chargerActualCurrent : nil }
 }
 
 extension TPMSDTO {
@@ -87,7 +78,6 @@ extension CarVersionsDTO {
 }
 
 extension CarGeodataDTO {
-    var reportedGeofence: String? { geofence?.nilIfEmpty }
 }
 
 extension TimeInterval {
@@ -107,11 +97,6 @@ extension TimeInterval {
 }
 
 extension String {
-    /// Uppercases only the first character, leaving the rest as authored.
-    var capitalizedFirst: String {
-        guard let first else { return self }
-        return first.uppercased() + dropFirst()
-    }
 }
 
 extension VehicleStatus {
@@ -176,8 +161,8 @@ enum CompassPoint {
 ///
 /// TeslaMate publishes nothing about autopilot, so most deployments will never
 /// produce anything but `nil` here — and `nil` renders as no badge at all. A
-/// forked broker that does publish it, or an Owner API session, gets the reading
-/// shown for what it is: the name the car uses, not the app's guess.
+/// forked broker that does publish it gets the reading shown for what it is: the
+/// name the car uses, not the app's guess.
 enum SelfDrivingMode: Equatable, Sendable {
     /// The car is driving itself with the full package engaged.
     case fullSelfDriving
@@ -209,9 +194,9 @@ enum SelfDrivingMode: Equatable, Sendable {
     /// The full phrase, for VoiceOver and for the live readout.
     var accessibilityDescription: String {
         switch self {
-        case .fullSelfDriving: "Full Self-Driving engaged"
-        case .assisted(let name): "\(name) engaged"
-        case .off: "Driving manually"
+        case .fullSelfDriving: AppText.string("Full Self-Driving engaged")
+        case .assisted(let name): AppText.format("%@ engaged", name)
+        case .off: AppText.string("Driving manually")
         }
     }
 }

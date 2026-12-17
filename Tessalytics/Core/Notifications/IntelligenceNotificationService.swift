@@ -40,6 +40,26 @@ enum IntelligenceNotificationAuthorization: Sendable, Equatable {
     case authorized
 }
 
+/// Which car an alert is about.
+///
+/// Every identifier and fingerprint starts with this. They used to be the same
+/// for every car, so looking at a second one cancelled the first one's pending
+/// "charge complete" — and its low battery counted as already announced.
+struct VehicleNotificationScope: Sendable, Equatable {
+    let serverID: UUID
+    let carID: Int
+
+    func identifier(_ kind: String) -> String {
+        "tessalytics.\(serverID.uuidString).\(carID).\(kind)"
+    }
+
+    /// The alerts a fresh status may replace. Anomalies are absent: they come
+    /// from the history, not from a reading.
+    var statusIdentifiers: [String] {
+        ["low-battery", "charge-complete", "software-update"].map(identifier)
+    }
+}
+
 struct PlannedIntelligenceNotification: Identifiable, Sendable, Equatable {
     let id: String
     let title: String
@@ -51,6 +71,7 @@ struct PlannedIntelligenceNotification: Identifiable, Sendable, Equatable {
 struct IntelligenceNotificationPlanner {
     func statusNotifications(
         status: VehicleStatus,
+        scope: VehicleNotificationScope,
         vehicleName: String,
         preferences: IntelligenceNotificationPreferences
     ) -> [PlannedIntelligenceNotification] {
@@ -63,9 +84,9 @@ struct IntelligenceNotificationPlanner {
            status.chargingDetails?.pluggedIn != true {
             planned.append(
                 PlannedIntelligenceNotification(
-                    id: "tessalytics.low-battery",
+                    id: scope.identifier("low-battery"),
                     title: AppText.format("%@ battery is low", vehicleName),
-                    body: "The last reported level is \(level)%. Consider charging before your next drive.",
+                    body: AppText.format("The last reported level is %@%%. Consider charging before your next drive.", "\(level)"),
                     delay: nil,
                     fingerprint: "low-battery-\(level / 5)"
                 )
@@ -80,9 +101,9 @@ struct IntelligenceNotificationPlanner {
             let target = status.chargingDetails?.chargeLimitSoc ?? 100
             planned.append(
                 PlannedIntelligenceNotification(
-                    id: "tessalytics.charge-complete",
+                    id: scope.identifier("charge-complete"),
                     title: AppText.format("%@ should be ready", vehicleName),
-                    body: "Charging is predicted to reach the \(target)% target.",
+                    body: AppText.format("The charge should reach its %@%% limit.", "\(target)"),
                     delay: max(60, hours * 3_600),
                     fingerprint: "charge-complete-\(target)"
                 )
@@ -91,14 +112,15 @@ struct IntelligenceNotificationPlanner {
 
         if preferences.softwareUpdates,
            status.carVersions?.updateAvailable == true {
-            let version = status.carVersions?.updateVersion ?? "a new version"
+            let version = status.carVersions?.updateVersion?.nilIfEmpty
             planned.append(
                 PlannedIntelligenceNotification(
-                    id: "tessalytics.software-update",
-                    title: "Software update available",
-                    body: "\(vehicleName) can update to \(version).",
+                    id: scope.identifier("software-update"),
+                    title: AppText.string("Software update available"),
+                    body: version.map { AppText.format("%1$@ can update to %2$@.", vehicleName, $0) }
+                        ?? AppText.format("%@ can update to a new version.", vehicleName),
                     delay: nil,
-                    fingerprint: "software-\(version)"
+                    fingerprint: "software-\(version ?? "unknown")"
                 )
             )
         }
@@ -107,37 +129,44 @@ struct IntelligenceNotificationPlanner {
 
     func insightNotifications(
         insights: [VehicleInsight],
+        scope: VehicleNotificationScope,
         vehicleName: String,
-        preferences: IntelligenceNotificationPreferences
+        preferences: IntelligenceNotificationPreferences,
+        now: Date = .now
     ) -> [PlannedIntelligenceNotification] {
         guard preferences.enabled, preferences.anomalies else { return [] }
+        // At most one alert a week for each kind. The message carries a percentage
+        // that moves with every drive, so a fingerprint of the text would announce
+        // the same trend again and again now that this runs on every sync.
+        var calendar = Calendar(identifier: .iso8601)
+        calendar.timeZone = .current
+        let week = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: now)
+        let period = "\(week.yearForWeekOfYear ?? 0)-W\(week.weekOfYear ?? 0)"
         return insights
-            .filter { $0.severity == .warning || $0.severity == .critical }
             .map { insight in
                 PlannedIntelligenceNotification(
-                    id: "tessalytics.insight.\(insight.id)",
+                    id: scope.identifier("insight.\(insight.id)"),
                     title: "\(vehicleName): \(insight.title)",
                     body: insight.message,
                     delay: nil,
-                    fingerprint: "insight-\(insight.id)-\(insight.message)"
+                    fingerprint: "insight-\(insight.id)-\(period)"
                 )
             }
     }
 }
 
-actor IntelligenceNotificationService {
-    static let shared = IntelligenceNotificationService()
+/// The part of the notification centre this app uses, so that tests can see what
+/// was scheduled and cancelled.
+protocol NotificationScheduling: Sendable {
+    func authorization() async -> IntelligenceNotificationAuthorization
+    func removePending(identifiers: [String])
+    func removeAllPending()
+    func add(_ planned: PlannedIntelligenceNotification) async throws
+}
 
-    private let center = UNUserNotificationCenter.current()
-    private let defaults: UserDefaults
-    private let planner = IntelligenceNotificationPlanner()
-
-    init(defaults: UserDefaults = .standard) {
-        self.defaults = defaults
-    }
-
+struct SystemNotificationCenter: NotificationScheduling {
     func authorization() async -> IntelligenceNotificationAuthorization {
-        let settings = await center.notificationSettings()
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
         case .authorized, .provisional, .ephemeral:
             return .authorized
@@ -150,23 +179,75 @@ actor IntelligenceNotificationService {
         }
     }
 
-    func requestAuthorization() async throws -> Bool {
-        try await center.requestAuthorization(options: [.alert, .badge, .sound])
+    func removePending(identifiers: [String]) {
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
+    func removeAllPending() { UNUserNotificationCenter.current().removeAllPendingNotificationRequests() }
+
+    func add(_ planned: PlannedIntelligenceNotification) async throws {
+        let content = UNMutableNotificationContent()
+        content.title = planned.title
+        content.body = planned.body
+        content.sound = .default
+        let trigger = planned.delay.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
+        try await UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: planned.id, content: content, trigger: trigger)
+        )
+    }
+}
+
+actor IntelligenceNotificationService {
+    static let shared = IntelligenceNotificationService()
+
+    private let center: any NotificationScheduling
+    private let defaults: UserDefaults
+    private let planner = IntelligenceNotificationPlanner()
+
+    init(center: any NotificationScheduling = SystemNotificationCenter(), defaults: UserDefaults = .standard) {
+        self.center = center
+        self.defaults = defaults
+    }
+
+    func authorization() async -> IntelligenceNotificationAuthorization {
+        await center.authorization()
+    }
+
+    func requestAuthorization() async throws -> Bool {
+        try await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .badge, .sound])
+    }
+
+    /// Alerts scheduled by a version from before they named their car. Nothing
+    /// replaces those any more, whether or not alerts are still on.
+    func cancelRetired() {
+        LegacyNotificationCleanup(defaults: defaults).runIfNeeded(on: center)
+    }
+
+    /// Everything still waiting to fire. In practice that is "charge complete",
+    /// the only alert scheduled ahead, for every car that has one.
+    func cancelPending() { center.removeAllPending() }
+
+    func cancelPending(for scopes: [VehicleNotificationScope]) {
+        center.removePending(identifiers: scopes.flatMap(\.statusIdentifiers))
+    }
+
+    /// Asked whether or not alerts are on: what an earlier reading scheduled has
+    /// to go either way.
     func updateStatusNotifications(
         status: VehicleStatus,
+        scope: VehicleNotificationScope,
         vehicleName: String,
         preferences: IntelligenceNotificationPreferences
     ) async {
-        let statusIDs = [
-            "tessalytics.low-battery",
-            "tessalytics.charge-complete",
-            "tessalytics.software-update"
-        ]
-        center.removePendingNotificationRequests(withIdentifiers: statusIDs)
+        // This car's alerts only. Another car's "charge complete" is still due.
+        center.removePending(identifiers: scope.statusIdentifiers)
         guard preferences.enabled, await authorization() == .authorized else { return }
-        let requests = planner.statusNotifications(status: status, vehicleName: vehicleName, preferences: preferences)
+        let requests = planner.statusNotifications(
+            status: status,
+            scope: scope,
+            vehicleName: vehicleName,
+            preferences: preferences
+        )
         for request in requests {
             await schedule(request, alwaysReplace: request.delay != nil)
         }
@@ -174,39 +255,38 @@ actor IntelligenceNotificationService {
 
     func publishInsightNotifications(
         insights: [VehicleInsight],
+        scope: VehicleNotificationScope,
         vehicleName: String,
         preferences: IntelligenceNotificationPreferences
     ) async {
         guard preferences.enabled, await authorization() == .authorized else { return }
-        let requests = planner.insightNotifications(insights: insights, vehicleName: vehicleName, preferences: preferences)
+        let requests = planner.insightNotifications(
+            insights: insights,
+            scope: scope,
+            vehicleName: vehicleName,
+            preferences: preferences
+        )
         for request in requests { await schedule(request, alwaysReplace: false) }
     }
 
     func sendTestNotification() async throws {
-        let content = UNMutableNotificationContent()
-        content.title = "Tessalytics Intelligence is ready"
-        content.body = "Predictions and vehicle alerts will appear here when enabled."
-        content.sound = .default
-        let request = UNNotificationRequest(
-            identifier: "tessalytics.test",
-            content: content,
-            trigger: UNTimeIntervalNotificationTrigger(timeInterval: 1, repeats: false)
+        try await center.add(
+            PlannedIntelligenceNotification(
+                id: "tessalytics.test",
+                title: AppText.string("Tessalytics alerts are on"),
+                body: AppText.string("Alerts about your car will appear here."),
+                delay: 1,
+                fingerprint: "test"
+            )
         )
-        try await center.add(request)
     }
 
     private func schedule(_ planned: PlannedIntelligenceNotification, alwaysReplace: Bool) async {
         let defaultsKey = "intelligence.notification.fingerprint.\(planned.id)"
         if !alwaysReplace, defaults.string(forKey: defaultsKey) == planned.fingerprint { return }
 
-        let content = UNMutableNotificationContent()
-        content.title = planned.title
-        content.body = planned.body
-        content.sound = .default
-        let trigger = planned.delay.map { UNTimeIntervalNotificationTrigger(timeInterval: max(1, $0), repeats: false) }
-        let request = UNNotificationRequest(identifier: planned.id, content: content, trigger: trigger)
         do {
-            try await center.add(request)
+            try await center.add(planned)
             defaults.set(planned.fingerprint, forKey: defaultsKey)
         } catch {
             // Notification delivery is best-effort; the in-app insight remains available.

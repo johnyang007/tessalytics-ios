@@ -122,10 +122,6 @@ struct FleetStatistics: Equatable {
             return min(energyAdded / energyUsed, 1)
         }
 
-        var averagePricePerKWh: Double? {
-            guard costTotal > 0, energyAdded > 0 else { return nil }
-            return costTotal / energyAdded
-        }
     }
 
     var battery: BatteryHealth?
@@ -235,7 +231,7 @@ enum FleetStatisticsBuilder {
 }
 
 /// One modelled pack-capacity observation, taken at the end of a charge.
-struct CapacityObservation: Identifiable, Equatable {
+struct CapacityObservation: Identifiable, Equatable, Sendable {
     let id: Int
     let date: Date
     /// Odometer at the charging location, in the server's length unit.
@@ -269,7 +265,8 @@ enum CapacityModel {
         units: UnitsDTO?
     ) -> [CapacityObservation] {
         guard let ratedEfficiency, ratedEfficiency > 0 else { return [] }
-        let perKilometre = (units ?? .metricDefaults).lengthSymbol == "mi" ? 1.609_344 : 1.0
+        // The unit the server sent, not the one being read: the stored range is the former.
+        let perKilometre = (units ?? .metricDefaults).sourceLengthSymbol == "mi" ? 1.609_344 : 1.0
 
         return charges.compactMap { charge -> CapacityObservation? in
             guard let date = charge.endDate ?? charge.startDate,
@@ -329,7 +326,7 @@ enum CapacityModel {
 }
 
 /// A charging location weighted by the energy delivered there.
-struct ChargingSite: Identifiable, Equatable {
+struct ChargingSite: Identifiable, Equatable, Sendable {
     let id: String
     let name: String
     let latitude: Double
@@ -347,15 +344,15 @@ struct ChargingSite: Identifiable, Equatable {
 /// returns a resolved `address` per charge along with its coordinates, so the
 /// grouping key is that address.
 enum ChargingSiteBuilder {
-    static func sites(from charges: [ChargeRecord]) -> [ChargingSite] {
-        let usable = charges.filter {
-            $0.latitude != nil && $0.longitude != nil && ($0.energyAdded ?? 0) > 0
-        }
+    static func sites(from charges: [ChargeRecord]) -> [ChargingSite] { sites(from: charges.map { ChargeEntry($0) }) }
+
+    static func sites(from charges: [ChargeEntry]) -> [ChargingSite] {
+        let usable = charges.filter { $0.coordinate != nil && ($0.energyAdded ?? 0) > 0 }
         let total = usable.compactMap(\.energyAdded).reduce(0, +)
         guard total > 0 else { return [] }
 
         let grouped = Dictionary(grouping: usable) { charge in
-            charge.address?.nilIfEmpty ?? "Unnamed location"
+            charge.address ?? "Unnamed location"
         }
 
         return grouped.map { name, group in
@@ -366,8 +363,8 @@ enum ChargingSiteBuilder {
                 name: name,
                 // Sessions at one site scatter across a car park, so the
                 // centroid represents the site better than any single fix.
-                latitude: group.compactMap(\.latitude).reduce(0, +) / count,
-                longitude: group.compactMap(\.longitude).reduce(0, +) / count,
+                latitude: group.compactMap(\.coordinate?.latitude).reduce(0, +) / count,
+                longitude: group.compactMap(\.coordinate?.longitude).reduce(0, +) / count,
                 energyAdded: energy,
                 sessions: group.count,
                 share: energy / total
@@ -378,7 +375,7 @@ enum ChargingSiteBuilder {
 }
 
 /// One projected-range reading over time.
-struct ProjectedRangePoint: Identifiable, Equatable {
+struct ProjectedRangePoint: Identifiable, Equatable, Sendable {
     let id: Date
     let date: Date
     /// Rated range extrapolated to a 100% charge, in the server's length unit.
@@ -456,12 +453,15 @@ struct VehicleSpecification: Equatable, Sendable {
 
     var isEmpty: Bool { capacityNew == nil && maxRangeNew == nil }
 
+    static let allowedCapacity = 1.0...400.0
+    static let allowedRange = 1.0...2000.0
+
     /// Rejects values that cannot be a pack or a range, so a typo cannot poison
     /// every derived figure.
     static func sanitised(capacityNew: Double?, maxRangeNew: Double?) -> VehicleSpecification {
         VehicleSpecification(
-            capacityNew: capacityNew.flatMap { (1...400).contains($0) ? $0 : nil },
-            maxRangeNew: maxRangeNew.flatMap { (1...2000).contains($0) ? $0 : nil }
+            capacityNew: capacityNew.flatMap { allowedCapacity.contains($0) ? $0 : nil },
+            maxRangeNew: maxRangeNew.flatMap { allowedRange.contains($0) ? $0 : nil }
         )
     }
 }

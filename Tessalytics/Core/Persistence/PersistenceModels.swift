@@ -139,6 +139,9 @@ final class ChargeRecord {
     var startLevel: Int?; var endLevel: Int?
     var startRatedRange: Double?; var endRatedRange: Double?
     var outsideTemp: Double?
+    // Known only from a session's detail, so filled in when that is first read;
+    // optional so the store migrates in place.
+    var peakPower: Double?; var isFastCharger: Bool?
 
     init(serverID: UUID, carID: Int, dto: ChargeSummaryDTO) {
         cacheKey = Self.key(serverID: serverID, carID: carID, id: dto.chargeId); self.serverID = serverID.uuidString; self.carID = carID; chargeID = dto.chargeId
@@ -251,8 +254,10 @@ final class TrackRecord {
         fetchedAt = .now
     }
 
-    var segments: [[CoordinateDTO]] {
-        guard let pairs = try? JSONDecoder().decode([[[Double]]].self, from: encodedSegments) else { return [] }
+    var segments: [[CoordinateDTO]] { Self.decode(encodedSegments) }
+
+    static func decode(_ data: Data) -> [[CoordinateDTO]] {
+        guard let pairs = try? JSONDecoder().decode([[[Double]]].self, from: data) else { return [] }
         return pairs.map { segment in
             segment.compactMap { pair in
                 guard pair.count == 2 else { return nil }

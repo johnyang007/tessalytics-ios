@@ -45,13 +45,14 @@ final class AppEnvironment {
         /// invents a denominator is worse than an honest counter.
         var isCountingHistory = false
     }
-    enum OwnerConnectionState: Equatable { case disconnected, connecting, connected, failed }
 
     var phase: Phase = .loading
     var profiles: [ServerProfile] = []
     var selectedProfile: ServerProfile?
     var vehicles: [Vehicle] = []
     var selectedVehicle: Vehicle?
+    /// What to key on to notice that another car is being shown.
+    var selectedCar: CarIdentity? { selectedVehicle?.identity }
     var status: VehicleStatus?
     /// What the server said the car reports in.
     private(set) var serverUnits: UnitsDTO?
@@ -82,6 +83,10 @@ final class AppEnvironment {
     /// thing an owner wants precisely when the car cannot be asked.
     var lastLiveStatus: VehicleStatus?
     var lastLiveStatusAt: Date?
+    /// The newest reading held for each car that is not the one on screen, with
+    /// the moment it was taken. The switcher states both, because only the
+    /// selected car is streamed and the rest are minutes old.
+    private(set) var otherVehicleStatuses: [Int: CachedVehicleStatus] = [:]
     /// Readings from the event stream, for the charts shown while driving.
     ///
     /// A rolling window, by design. The figures for the *whole* journey live in
@@ -153,8 +158,7 @@ final class AppEnvironment {
 
     /// The locale to hand the interface, or `nil` to leave the phone's in place.
     var languageLocale: Locale? {
-        guard let code = language.localizationCode else { return nil }
-        return Locale(identifier: code)
+        language.locale()
     }
     private var lastDrivingReadingAt: Date?
     private var lastChargingReadingAt: Date?
@@ -172,24 +176,11 @@ final class AppEnvironment {
     var isStreamingLive = false
     /// Why the stream is not connected, when it isn't.
     var liveStreamMessage: String?
-    var statusUsesOwnerAPI = false
     var isOffline = false
     var lastError: String?
-    var ownerConnectionState: OwnerConnectionState = .disconnected
-    var hasOwnerCredentials = false
-    var ownerVehicles: [OwnerVehicle] = []
-    var selectedOwnerVehicle: OwnerVehicle?
-    var ownerLastError: String?
-    var isOwnerCommandRunning = false
     private(set) var isDemoMode = false
     /// Debug mode's log. Records nothing until it is unlocked by hand.
     let diagnostics = Diagnostics()
-    /// Game Center, which may or may not be available. The achievements below
-    /// are computed either way.
-    let gameCenter = GameCenterService()
-    /// What the car has earned, recomputed whenever history changes.
-    private(set) var achievements: [AchievementProgress] = AchievementCatalogue.evaluate(AchievementFacts())
-
     /// Fleet-wide totals derived from the complete cached history.
     private(set) var fleet = FleetStatistics()
     /// Totals reported by Tessalytics Backend, when connected to one. Preferred
@@ -200,6 +191,9 @@ final class AppEnvironment {
     private(set) var preparation = PreparationProgress()
     /// Bumped whenever history is written, so views can recompute off it.
     private(set) var historyRevision = 0
+    /// Paths fetched for the insights page. Not observed: the page asks for what
+    /// it wants, and storing an answer must not redraw it.
+    @ObservationIgnored var footprints = FootprintCache()
 
     private let container: ModelContainer
     /// The account's key-value store, or nil when there is none to talk to —
@@ -209,13 +203,15 @@ final class AppEnvironment {
     /// streamed reading was supposed to have cached.
     var modelContext: ModelContext { container.mainContext }
     private let keychain: any CredentialStore
-    private let ownerAPI: OwnerAPISession
+    private let transport: any HTTPTransport
+    private let notifications: IntelligenceNotificationService
     private let userDefaults: UserDefaults
     private var statusTask: Task<Void, Never>?
     private var pollingTarget: PollingTarget?
     private var liveStreamTask: Task<Void, Never>?
     /// The ticker behind `-ui-demo-driving-live`, and nothing else.
     private var demoDriveTask: Task<Void, Never>?
+    private var demoScene: DemoScene?
     private var liveStreamTarget: PollingTarget?
     private var liveRouteTask: Task<Void, Never>?
     private var liveRouteKey: LiveRouteKey?
@@ -227,6 +223,9 @@ final class AppEnvironment {
     private var statusRefreshID: UUID?
     private var historyTask: Task<Void, Never>?
     private var historyRefreshTask: Task<Void, Never>?
+    private var historyRefreshID: UUID?
+    private var otherVehiclesReadAt: Date?
+    private var otherVehiclesTask: Task<Void, Never>?
 
     /// Poll cadences.
     ///
@@ -237,6 +236,8 @@ final class AppEnvironment {
     enum Cadence {
         static let statusForeground: Duration = .seconds(30)
         static let history: Duration = .seconds(300)
+        /// The cars not on screen: one request each, for the switcher.
+        static let otherVehicles: Duration = .seconds(300)
         /// How often a streamed reading is written to the on-disk cache.
         ///
         /// Not every reading. The stream delivers two or three a second while
@@ -279,13 +280,12 @@ final class AppEnvironment {
     }
     var isStatusPolling: Bool { statusTask != nil }
     var isStatusRefreshing: Bool { statusRefreshTask != nil }
-    var isOwnerConnected: Bool { ownerConnectionState == .connected }
 
     init(
         container: ModelContainer,
         keychain: any CredentialStore = KeychainCredentialStore(),
-        ownerCredentialStore: any OwnerCredentialStore = KeychainOwnerCredentialStore(),
-        ownerTransport: any HTTPTransport = URLSession.shared,
+        transport: any HTTPTransport = URLSession.shared,
+        notifications: IntelligenceNotificationService = .shared,
         userDefaults: UserDefaults = .standard,
         // Nil under test: `NSUbiquitousKeyValueStore` on a simulator with no
         // Apple Account signed in is inert, and a test should not depend on
@@ -295,9 +295,10 @@ final class AppEnvironment {
     ) {
         self.container = container
         self.keychain = keychain
+        self.transport = transport
+        self.notifications = notifications
         self.userDefaults = userDefaults
         self.ubiquitousStore = ubiquitousStore
-        ownerAPI = OwnerAPISession(store: ownerCredentialStore, transport: ownerTransport)
         if let stored = userDefaults.string(forKey: AppLanguage.storageKey),
            let restored = AppLanguage(rawValue: stored) {
             language = restored
@@ -325,6 +326,8 @@ final class AppEnvironment {
     }
 
     func start() async {
+        UpgradeCleanup.run(defaults: userDefaults)
+        await notifications.cancelRetired()
         if ProcessInfo.processInfo.arguments.contains("-ui-onboarding") {
             phase = .onboarding
             return
@@ -332,19 +335,14 @@ final class AppEnvironment {
         if ProcessInfo.processInfo.arguments.contains("-ui-demo") {
             let arguments = ProcessInfo.processInfo.arguments
             activateDemo(
-                // The Owner API is developer-only now, so the demo simulates a
-                // connected Tesla account only where a developer could actually
-                // reach one. Otherwise the demo claimed "Direct live" on a screen
-                // with no direct controls anywhere on it.
-                showDirectControls: diagnostics.isUnlocked
-                    && !arguments.contains("-ui-owner-disconnected"),
                 offline: arguments.contains("-ui-demo-offline"),
                 driving: arguments.contains("-ui-demo-driving"),
                 charging: arguments.contains("-ui-demo-charging"),
                 // A drive that actually moves. Off by default: the screenshot
                 // sets want one fixed frame, not a car that has driven away by
                 // the time the shutter opens.
-                animated: arguments.contains("-ui-demo-driving-live")
+                animated: arguments.contains("-ui-demo-driving-live"),
+                twoCars: arguments.contains("-ui-demo-two-cars")
             )
             return
         }
@@ -358,7 +356,7 @@ final class AppEnvironment {
         }
         #endif
         if userDefaults.bool(forKey: Self.demoModeKey) {
-            activateDemo(showDirectControls: false)
+            activateDemo()
             return
         }
         await startConfiguredSession()
@@ -391,7 +389,7 @@ final class AppEnvironment {
         draft.allowsLocalHTTP = true
 
         do {
-            let probe = try await ServerProbe.test(
+            _ = try await ServerProbe.test(
                 baseURL: try draft.profile().baseURL,
                 authentication: .bearer(token)
             )
@@ -406,7 +404,7 @@ final class AppEnvironment {
 
     func enterDemoMode() {
         userDefaults.set(true, forKey: Self.demoModeKey)
-        activateDemo(showDirectControls: false)
+        activateDemo()
     }
 
     func leaveDemoMode() async {
@@ -431,15 +429,15 @@ final class AppEnvironment {
         }
 
         vehicles = cachedVehicles(serverID: selectedProfile.id)
-        selectedVehicle = vehicles.first
+        selectedVehicle = preferredVehicle(serverID: selectedProfile.id)
         if let selectedVehicle {
             restoreCachedStatus(profile: selectedProfile, vehicle: selectedVehicle)
         }
+        restoreOtherVehicleStatuses()
         phase = .ready
 
         startStatusPolling()
         recomputeFleetStatistics()
-        Task { [weak self] in await self?.restoreOwnerConnection() }
         await refreshVehicles(profile: selectedProfile)
         if let selectedVehicle, status == nil {
             restoreCachedStatus(profile: selectedProfile, vehicle: selectedVehicle)
@@ -449,32 +447,47 @@ final class AppEnvironment {
     }
 
     private func activateDemo(
-        showDirectControls: Bool,
         offline: Bool = false,
         driving: Bool = false,
         charging: Bool = false,
-        animated: Bool = false
+        animated: Bool = false,
+        twoCars: Bool = false
     ) {
         stopStatusPolling()
         stopHistoryPolling()
         stopLiveStream()
-        stopDemoDrive()
-        liveRoute = []
-        clearLiveMapRoute()
-        clearDrivingLatch()
+        clearVehicleState()
         isDemoMode = true
         isOffline = false
         lastError = nil
         let profile = DemoExperience.profile
-        let vehicle = DemoExperience.vehicle
-        DemoExperience.seed(in: container.mainContext, offline: offline)
+        DemoExperience.seed(in: container.mainContext, offline: offline, twoCars: twoCars)
         profiles = [profile]
         selectedProfile = profile
-        vehicles = [vehicle]
-        selectedVehicle = vehicle
+        vehicles = twoCars ? [DemoExperience.vehicle, DemoExperience.secondVehicle] : [DemoExperience.vehicle]
+        selectedVehicle = DemoExperience.vehicle
         // Demo mode never reaches the network, so the geocoder must not either.
         livePlace = LivePlaceName(resolver: DemoExperience.placeNames)
-        if charging {
+        demoScene = if charging { .charging } else if driving { .driving(animated: animated) } else { .parked(offline: offline) }
+        showDemoVehicle()
+        restoreOtherVehicleStatuses()
+        phase = .ready
+    }
+
+    /// What the first demo car is doing. The second is always parked.
+    private enum DemoScene {
+        case parked(offline: Bool)
+        case driving(animated: Bool)
+        case charging
+    }
+
+    /// Puts the selected demo car on screen, the way a launch or a switch does.
+    private func showDemoVehicle() {
+        guard let vehicle = selectedVehicle else { return }
+        let now = Date.now
+        let scene = vehicle.id == DemoExperience.vehicle.id ? demoScene : nil
+        switch scene {
+        case .charging:
             let onAWallBox = ProcessInfo.processInfo.arguments.contains("-ui-demo-charging-slow")
             let reading = onAWallBox
                 ? DemoExperience.wallBoxChargingStatus()
@@ -484,82 +497,90 @@ final class AppEnvironment {
                 ? DemoExperience.wallBoxSession()
                 : DemoExperience.chargingSession()
             updateLivePlace(reading)
-            updateChargingLatch(reading, now: .now)
-        } else if driving {
+            updateChargingLatch(reading, now: now)
+        case .driving(let animated):
             let reading = DemoExperience.drivingStatus()
             status = reading
             liveTelemetry = DemoExperience.drivingTelemetry()
             liveDriveTotals = DemoExperience.drivingTotals()
             updateLiveMapRoute()
             updateLivePlace(reading)
-            updateDrivingLatch(reading, now: .now)
+            updateDrivingLatch(reading, now: now)
             liveCoordinate = reading.carGeodata?.location
             isStreamingLive = true
             if animated { startDemoDrive() }
-        } else {
+        case .parked(let offline):
             status = offline ? DemoExperience.offlineStatus() : DemoExperience.status()
-            liveTelemetry.reset()
             updateLivePlace(status)
-            isStreamingLive = false
+        case nil:
+            status = DemoExperience.secondStatus()
+            updateLivePlace(status)
+        }
+        lastLiveStatus = scene == nil ? status : DemoExperience.status()
+        if case .parked(offline: true) = scene {
+            lastLiveStatusAt = now.addingTimeInterval(-13_080)
+        } else {
+            lastLiveStatusAt = now
         }
         statusUnits = DemoExperience.units
-        statusFetchedAt = .now
-        ownerVehicles = []
-        selectedOwnerVehicle = nil
-        ownerConnectionState = .disconnected
-        hasOwnerCredentials = false
-        statusUsesOwnerAPI = false
-        if showDirectControls {
-            let ownerVehicle = OwnerVehicle(
-                id: 987_654_321,
-                vehicleId: 123_456_789,
-                vin: "DEMO0000000000001",
-                displayName: "Aurora",
-                state: "online"
-            )
-            ownerVehicles = [ownerVehicle]
-            selectedOwnerVehicle = ownerVehicle
-            ownerConnectionState = .connected
-            hasOwnerCredentials = true
-            statusUsesOwnerAPI = true
-        }
-        phase = .ready
-        // Demo data is seeded synchronously above, so the totals can be derived
-        // from it immediately — nothing polls in demo mode.
-        recomputeFleetStatistics(profile: profile, vehicle: vehicle)
+        statusFetchedAt = now
+        // Demo data is seeded before this, so the totals can be derived from it
+        // immediately — nothing polls in demo mode.
+        recomputeFleetStatistics()
+    }
+
+    /// Forgets everything held in memory about one car.
+    ///
+    /// Every route to a different car comes through here. Each field used to be
+    /// cleared wherever somebody had remembered it, and the ones nobody had —
+    /// the charge in progress, the server's totals, the sync already running —
+    /// were shown under the next car's name.
+    private func clearVehicleState() {
+        statusRefreshTask?.cancel()
+        statusRefreshTask = nil
+        statusRefreshID = nil
+        cancelHistoryRefresh()
+        stopDemoDrive()
+        liveRoute = []
+        clearLiveMapRoute()
+        clearDrivingLatch()
+        isLiveCharging = false
+        lastChargingReadingAt = nil
+        liveChargeSession.reset()
+        liveTelemetry.reset()
+        livePlace.clear()
+        serverTotals = nil
+        status = nil
+        statusFetchedAt = nil
+        lastLiveStatus = nil
+        lastLiveStatusAt = nil
+    }
+
+    /// Gives up on the sync in flight, so the next car does not wait behind it.
+    private func cancelHistoryRefresh() {
+        historyRefreshTask?.cancel()
+        historyRefreshTask = nil
+        historyRefreshID = nil
+        isSyncingHistory = false
     }
 
     private func resetSessionState() {
         stopStatusPolling()
         stopHistoryPolling()
         stopLiveStream()
-        stopDemoDrive()
+        clearVehicleState()
+        forgetOtherVehicles()
         livePlace = LivePlaceName()
-        liveRoute = []
-        clearLiveMapRoute()
-        clearDrivingLatch()
-        liveTelemetry.reset()
-        historyRefreshTask = nil
         fleet = FleetStatistics()
-        statusRefreshTask?.cancel()
-        statusRefreshTask = nil
-        statusRefreshID = nil
         isDemoMode = false
-        serverTotals = nil
+        demoScene = nil
         profiles = []
         selectedProfile = nil
         vehicles = []
         selectedVehicle = nil
-        status = nil
         statusUnits = nil
-        statusFetchedAt = nil
-        statusUsesOwnerAPI = false
         isOffline = false
         lastError = nil
-        ownerVehicles = []
-        selectedOwnerVehicle = nil
-        ownerConnectionState = .disconnected
-        hasOwnerCredentials = false
         phase = .loading
     }
 
@@ -576,10 +597,14 @@ final class AppEnvironment {
         if wasSelected {
             stopStatusPolling()
             stopHistoryPolling()
-            historyRefreshTask = nil
+            stopLiveStream()
+            clearVehicleState()
         }
 
         try keychain.delete(profileID: profile.id)
+        await notifications.cancelPending(for: cachedVehicles(serverID: profile.id).map {
+            VehicleNotificationScope(serverID: profile.id, carID: $0.id)
+        })
         purgeRecords(serverID: profile.id)
 
         let context = container.mainContext
@@ -587,6 +612,9 @@ final class AppEnvironment {
         let descriptor = FetchDescriptor<ServerProfileRecord>(predicate: #Predicate { $0.id == identifier })
         for record in (try? context.fetch(descriptor)) ?? [] { context.delete(record) }
         try context.save()
+        // The account's list has to be told. It reads a missing server as one it
+        // has not heard of yet, and would hand this one back at the next launch.
+        if let ubiquitousStore { ServerProfileSync.remove(id: profile.id, from: ubiquitousStore) }
 
         profiles = ((try? context.fetch(FetchDescriptor<ServerProfileRecord>())) ?? []).compactMap(\.profile)
 
@@ -597,15 +625,10 @@ final class AppEnvironment {
         // set up exactly as they would be on a cold launch.
         vehicles = []
         selectedVehicle = nil
-        status = nil
         statusUnits = nil
-        statusFetchedAt = nil
         fleet = FleetStatistics()
 
         if let next = profiles.first {
-            let record = try? context.fetch(FetchDescriptor<ServerProfileRecord>()).first { $0.id == next.id }
-            record?.isSelected = true
-            try? context.save()
             await selectProfile(next)
         } else {
             selectedProfile = nil
@@ -621,21 +644,17 @@ final class AppEnvironment {
     func eraseEverything() async {
         stopStatusPolling()
         stopHistoryPolling()
-        historyRefreshTask = nil
-        statusRefreshTask?.cancel()
-        statusRefreshTask = nil
-        statusRefreshID = nil
+        clearVehicleState()
 
-        // Owner API tokens live in their own Keychain entries, so the disconnect
-        // has to run before the profiles that reference them are gone.
-        if hasOwnerCredentials || isOwnerConnected {
-            try? await ownerAPI.disconnect()
-        }
+        // The Tesla token an older release may have left behind goes with the rest.
+        LegacyTeslaTokenCleanup(defaults: userDefaults).run()
+        await notifications.cancelPending()
 
         let context = container.mainContext
         let records = (try? context.fetch(FetchDescriptor<ServerProfileRecord>())) ?? []
         for record in records {
-            if let profile = record.profile { try? keychain.delete(profileID: profile.id) }
+            try? keychain.delete(profileID: record.id)
+            if let ubiquitousStore { ServerProfileSync.remove(id: record.id, from: ubiquitousStore) }
             context.delete(record)
         }
         purgeAllRecords()
@@ -648,6 +667,7 @@ final class AppEnvironment {
 
     /// Everything synchronized from one server.
     private func purgeRecords(serverID: UUID) {
+        footprints.removeAll()
         let context = container.mainContext
         let identifier = serverID.uuidString
         delete(FetchDescriptor<DriveRecord>(predicate: #Predicate { $0.serverID == identifier }), in: context)
@@ -657,6 +677,7 @@ final class AppEnvironment {
         delete(FetchDescriptor<FirmwareUpdateRecord>(predicate: #Predicate { $0.serverID == identifier }), in: context)
         delete(FetchDescriptor<VehicleRecord>(predicate: #Predicate { $0.serverID == identifier }), in: context)
         delete(FetchDescriptor<GlobalSettingsRecord>(predicate: #Predicate { $0.serverID == identifier }), in: context)
+        delete(FetchDescriptor<TrackRecord>(predicate: #Predicate { $0.serverID == identifier }), in: context)
         // Sync metadata is keyed by a composite string rather than a serverID
         // column, so it is filtered in memory.
         let metadata = (try? context.fetch(FetchDescriptor<SyncMetadataRecord>())) ?? []
@@ -665,6 +686,7 @@ final class AppEnvironment {
     }
 
     private func purgeAllRecords() {
+        footprints.removeAll()
         let context = container.mainContext
         delete(FetchDescriptor<DriveRecord>(), in: context)
         delete(FetchDescriptor<ChargeRecord>(), in: context)
@@ -674,6 +696,7 @@ final class AppEnvironment {
         delete(FetchDescriptor<VehicleRecord>(), in: context)
         delete(FetchDescriptor<GlobalSettingsRecord>(), in: context)
         delete(FetchDescriptor<SyncMetadataRecord>(), in: context)
+        delete(FetchDescriptor<TrackRecord>(), in: context)
         try? context.save()
     }
 
@@ -681,12 +704,18 @@ final class AppEnvironment {
         for record in (try? context.fetch(descriptor)) ?? [] { context.delete(record) }
     }
 
+    /// When this car's history last finished downloading.
+    var lastHistorySync: Date? {
+        guard let profile = selectedProfile, let vehicle = selectedVehicle else { return nil }
+        return FleetHistorySync(context: container.mainContext).lastFullSync(serverID: profile.id, carID: vehicle.id)
+    }
+
     /// Drops the synchronized history for the selected server, keeping the
     /// server itself. The next refresh re-syncs from scratch.
     func resyncFromScratch() async {
         guard let profile = selectedProfile else { return }
         stopHistoryPolling()
-        historyRefreshTask = nil
+        cancelHistoryRefresh()
         purgeRecords(serverID: profile.id)
         fleet = FleetStatistics()
         historyRevision += 1
@@ -708,7 +737,8 @@ final class AppEnvironment {
         let credentials = try keychain.credentials(profileID: profile.id)
         return TessalyticsBackendClient(
             baseURL: profile.baseURL,
-            authentication: credentials?.authentication ?? .none
+            authentication: credentials?.authentication ?? .none,
+            transport: transport
         )
     }
 
@@ -717,11 +747,6 @@ final class AppEnvironment {
         if let credentials = draft.credentials { try keychain.save(credentials, profileID: profile.id) }
         userDefaults.set(false, forKey: Self.demoModeKey)
         isDemoMode = false
-        ownerVehicles = []
-        selectedOwnerVehicle = nil
-        ownerConnectionState = .disconnected
-        hasOwnerCredentials = false
-        statusUsesOwnerAPI = false
         let context = container.mainContext
         let existing = try context.fetch(FetchDescriptor<ServerProfileRecord>())
         existing.forEach { $0.isSelected = false }
@@ -739,16 +764,23 @@ final class AppEnvironment {
         try context.save()
         profiles = (try context.fetch(FetchDescriptor<ServerProfileRecord>())).compactMap(\.profile)
         publishSyncedProfiles()
+        if selectedProfile?.id != profile.id {
+            // A different server's cars: vehicle 1 there is not vehicle 1 here.
+            stopStatusPolling()
+            stopHistoryPolling()
+            stopLiveStream()
+            clearVehicleState()
+            forgetOtherVehicles()
+            vehicles = []
+            selectedVehicle = nil
+            livePlace = LivePlaceName()
+            fleet = FleetStatistics()
+        }
         selectedProfile = profile
         await prepareFirstSession(profile: profile)
         startHistoryPolling()
-        Task { [weak self] in await self?.restoreOwnerConnection() }
     }
 
-    /// Renames a server without touching its credentials or synchronized data.
-    ///
-    /// The name is only a label, so this deliberately does not re-verify the
-    /// connection or re-sync: a typo in "Home" should not cost 800 drives.
     /// Leaves the preparation screen early, at the owner's request.
     ///
     /// The sync is not cancelled — it carries on behind the dashboard, which is
@@ -787,47 +819,14 @@ final class AppEnvironment {
         preparation.step = .status
         await refreshStatus(profile: profile, vehicle: vehicle)
 
-        preparation.step = .history
-        preparation.isCountingHistory = true
-        await runFirstHistorySync(profile: profile, vehicle: vehicle)
-
-        preparation.step = .finishing
-        recomputeFleetStatistics(profile: profile, vehicle: vehicle)
-        historyRevision += 1
-        phase = .ready
-    }
-
-    /// The first history pass, reporting each page as it lands.
-    ///
-    /// Separate from `performHistorySync` because that one is the quiet
-    /// background sync and this one is the visible first run: it reports
-    /// progress, and it deliberately does not fail the whole preparation when a
-    /// leg errors — a partial history still beats sitting on a spinner.
-    private func runFirstHistorySync(profile: ServerProfile, vehicle: Vehicle) async {
-        let sync = FleetHistorySync(context: container.mainContext)
-        let mode = sync.mode(serverID: profile.id, carID: vehicle.id)
-        isSyncingHistory = true
-        defer { isSyncingHistory = false }
-        do {
-            let client = try client(for: profile)
-            _ = try await sync.run(
-                client: client, serverID: profile.id, carID: vehicle.id, mode: mode
-            ) { [weak self] progress in
-                guard let self else { return }
-                self.preparation.drives = progress.drivesSeen
-                self.preparation.charges = progress.chargesSeen
-            }
-            preparation.step = .battery
-            await refreshBatteryHealth(profile: profile, vehicle: vehicle, client: client)
-            serverTotals = try? await backendClient(for: profile).totals(carID: vehicle.id)
-            await refreshTrack(profile: profile, vehicle: vehicle)
-            isOffline = false
-        } catch {
-            if error is CancellationError { return }
-            isOffline = true
-            lastError = error.userFacingMessage
-            diagnostics.record(.failure, error.userFacingMessage, detail: String(describing: error))
+        // The screen can be left early, and another car or server chosen behind
+        // it. That one has a sync of its own, and this has nothing left to prepare.
+        if isSelected(vehicle, on: profile) {
+            preparation.step = .history
+            preparation.isCountingHistory = true
+            await runHistorySync(profile: profile, vehicle: vehicle, reportsProgress: true)
         }
+        finishPreparing()
     }
 
     /// Merges the account's server list into this device's store.
@@ -867,6 +866,10 @@ final class AppEnvironment {
         ServerProfileSync.write(merged, to: store)
     }
 
+    /// Renames a server without touching its credentials or synchronized data.
+    ///
+    /// The name is only a label, so this deliberately does not re-verify the
+    /// connection or re-sync: a typo in "Home" should not cost 800 drives.
     func renameProfile(_ profile: ServerProfile, to name: String) throws {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw ClientError.invalidConfiguration }
@@ -881,6 +884,7 @@ final class AppEnvironment {
         if selectedProfile?.id == id {
             selectedProfile = profiles.first { $0.id == id }
         }
+        publishSyncedProfiles()
     }
 
     func refreshVehicles(profile: ServerProfile? = nil) async {
@@ -888,13 +892,16 @@ final class AppEnvironment {
         let previouslySelectedID = selectedVehicle?.id
         if vehicles.isEmpty {
             vehicles = cachedVehicles(serverID: profile.id)
-            selectedVehicle = vehicles.first(where: { $0.id == previouslySelectedID }) ?? vehicles.first
+            selectedVehicle = preferredVehicle(serverID: profile.id, current: previouslySelectedID)
             if let selectedVehicle { restoreCachedStatus(profile: profile, vehicle: selectedVehicle) }
         }
+        let shownID = selectedVehicle?.id
         do {
             let response = try await client(for: profile).cars()
+            // The owner may have moved to another server while this was asked.
+            guard selectedProfile?.id == profile.id else { return }
             vehicles = response.cars.map { $0.vehicle(serverID: profile.id) }
-            selectedVehicle = vehicles.first(where: { $0.id == previouslySelectedID }) ?? vehicles.first
+            selectedVehicle = preferredVehicle(serverID: profile.id, current: selectedVehicle?.id)
             isOffline = false
             persistVehicles(vehicles)
             if let settings = try? await client(for: profile).globalSettings() {
@@ -904,9 +911,17 @@ final class AppEnvironment {
             isOffline = true
             lastError = error.userFacingMessage
             diagnostics.record(.failure, error.userFacingMessage, detail: String(describing: error))
+            guard selectedProfile?.id == profile.id else { return }
             vehicles = cachedVehicles(serverID: profile.id)
-            selectedVehicle = vehicles.first(where: { $0.id == previouslySelectedID }) ?? vehicles.first
+            selectedVehicle = preferredVehicle(serverID: profile.id, current: selectedVehicle?.id)
         }
+        // The car on screen has left the account: whatever was read from it must
+        // not stay up under the next one's name.
+        if let shownID, let selectedVehicle, selectedVehicle.id != shownID {
+            clearVehicleState()
+            restoreCachedStatus(profile: profile, vehicle: selectedVehicle)
+        }
+        restoreOtherVehicleStatuses()
         // A vehicle may have appeared, or a different one may now be selected, so
         // make sure the status poller is running against the current selection.
         startStatusPolling()
@@ -918,35 +933,137 @@ final class AppEnvironment {
     }
 
     func selectProfile(_ profile: ServerProfile) async {
+        persistChargeCurve()
         stopStatusPolling()
+        stopHistoryPolling()
         stopLiveStream()
+        clearVehicleState()
+        forgetOtherVehicles()
         selectedProfile = profile
         vehicles = []
         selectedVehicle = nil
+        statusUnits = cachedSettings(serverID: profile.id)
+        let context = container.mainContext
+        for record in (try? context.fetch(FetchDescriptor<ServerProfileRecord>())) ?? [] {
+            record.isSelected = record.id == profile.id
+        }
+        try? context.save()
         await refreshVehicles(profile: profile)
+        guard selectedProfile?.id == profile.id else { return }
+        loadChargeCurve()
+        recomputeFleetStatistics()
+        startHistoryPolling()
     }
 
     func selectVehicle(_ vehicle: Vehicle) {
-        stopStatusPolling()
-        statusRefreshTask?.cancel()
-        statusRefreshTask = nil
-        statusRefreshID = nil
+        guard vehicle.id != selectedVehicle?.id || vehicle.serverID != selectedVehicle?.serverID else { return }
         // Whatever was learned about the car being left behind, before the
         // in-memory copy is replaced by the next car's.
         persistChargeCurve()
+        stopStatusPolling()
+        stopHistoryPolling()
+        // Writes the newest streamed reading of the car being left, which is what
+        // the switcher then shows for it.
+        stopLiveStream()
+        clearVehicleState()
         selectedVehicle = vehicle
+        if isDemoMode {
+            showDemoVehicle()
+            restoreOtherVehicleStatuses()
+            historyRevision += 1
+            return
+        }
+        userDefaults.set(vehicle.id, forKey: Self.vehicleKey(serverID: vehicle.serverID))
         loadChargeCurve()
         if let profile = selectedProfile { restoreCachedStatus(profile: profile, vehicle: vehicle) }
-        else { status = nil; statusUnits = nil; statusFetchedAt = nil }
-        if isOwnerConnected { selectedOwnerVehicle = matchingOwnerVehicle() ?? selectedOwnerVehicle }
-        stopHistoryPolling()
-        liveRoute = []
-        clearLiveMapRoute()
-        clearDrivingLatch()
+        else { statusUnits = nil }
+        restoreOtherVehicleStatuses()
         recomputeFleetStatistics()
         startStatusPolling()
         startHistoryPolling()
         startLiveStream()
+    }
+
+    /// The car to show: the one already on screen, else the one chosen last time,
+    /// else the first.
+    private func preferredVehicle(serverID: UUID, current: Int? = nil) -> Vehicle? {
+        let remembered = userDefaults.object(forKey: Self.vehicleKey(serverID: serverID)) as? Int
+        return vehicles.first { $0.id == current }
+            ?? vehicles.first { $0.id == remembered }
+            ?? vehicles.first
+    }
+
+    private static func vehicleKey(serverID: UUID) -> String { "tessalytics.selected-vehicle.\(serverID.uuidString)" }
+
+    // MARK: - The cars not on screen
+
+    /// Reads each car that is not selected, once, and writes it down.
+    ///
+    /// Only the selected car has a stream and a thirty-second poll. The others
+    /// need just enough to be recognised in the switcher, so they get one request
+    /// every few minutes while somebody is looking. A failure keeps the previous
+    /// reading along with its own time.
+    ///
+    /// - Parameter age: skip the round when the last one is newer than this, so
+    ///   coming to the foreground and opening the page do not both ask.
+    func refreshOtherVehicles(ifOlderThan age: TimeInterval = 60) async {
+        guard !isDemoMode, let profile = selectedProfile, vehicles.count > 1 else { return }
+        if let otherVehiclesTask {
+            await otherVehiclesTask.value
+            return
+        }
+        if let otherVehiclesReadAt, Date.now.timeIntervalSince(otherVehiclesReadAt) < age { return }
+        otherVehiclesReadAt = .now
+        let others = vehicles.filter { $0.id != selectedVehicle?.id }
+        let task = Task { [weak self] () -> Void in
+            for vehicle in others {
+                guard let self, !Task.isCancelled else { return }
+                await self.readOtherVehicle(vehicle, profile: profile)
+            }
+        }
+        otherVehiclesTask = task
+        await task.value
+        if otherVehiclesTask == task { otherVehiclesTask = nil }
+    }
+
+    private func readOtherVehicle(_ vehicle: Vehicle, profile: ServerProfile) async {
+        guard let response = try? await client(for: profile).status(carID: vehicle.id),
+              !Task.isCancelled, selectedProfile?.id == profile.id,
+              // Chosen while its answer was on the way: the stream has it now.
+              selectedVehicle?.id != vehicle.id else { return }
+        let reading = CachedVehicleStatus(status: response.status, units: response.units, fetchedAt: .now)
+        VehicleStatusCache(context: container.mainContext).save(
+            status: reading.status, units: reading.units,
+            serverID: profile.id, carID: vehicle.id, fetchedAt: reading.fetchedAt
+        )
+        otherVehicleStatuses[vehicle.id] = reading
+        let preferences = IntelligenceNotificationPreferences.stored(in: userDefaults)
+        await notifications.updateStatusNotifications(
+            status: reading.status,
+            scope: VehicleNotificationScope(serverID: profile.id, carID: vehicle.id),
+            vehicleName: vehicle.name ?? "Your Tesla",
+            preferences: preferences
+        )
+    }
+
+    /// Puts back what was last written down about each car not on screen.
+    private func restoreOtherVehicleStatuses() {
+        guard let profile = selectedProfile, vehicles.count > 1 else {
+            otherVehicleStatuses = [:]
+            return
+        }
+        let cache = VehicleStatusCache(context: container.mainContext)
+        otherVehicleStatuses = vehicles.reduce(into: [:]) { result, vehicle in
+            guard vehicle.id != selectedVehicle?.id else { return }
+            result[vehicle.id] = cache.load(serverID: profile.id, carID: vehicle.id)
+        }
+    }
+
+    private func forgetOtherVehicles() {
+        otherVehiclesTask?.cancel()
+        otherVehiclesTask = nil
+        otherVehiclesReadAt = nil
+        otherVehicleStatuses = [:]
     }
 
     /// Called whenever the app becomes active, and on first appearance.
@@ -961,6 +1078,7 @@ final class AppEnvironment {
         startHistoryPolling()
         startLiveStream()
         requestStatusRefresh()
+        Task { [weak self] in await self?.refreshOtherVehicles() }
     }
 
     func handleBackgroundEntry() {
@@ -1119,6 +1237,11 @@ final class AppEnvironment {
     }
 
     #if DEBUG
+    /// The demo a launch argument would start.
+    func enterDemoForTesting(twoCars: Bool, charging: Bool = false, driving: Bool = false) {
+        activateDemo(driving: driving, charging: charging, twoCars: twoCars)
+    }
+
     /// Swaps the geocoder for one a test can observe. Nothing in the app calls
     /// this; a unit test must not depend on Apple's geocoder answering.
     func usePlaceNamesForTesting(_ resolver: any PlaceNaming) {
@@ -1357,7 +1480,6 @@ final class AppEnvironment {
         status = payload.status
         statusUnits = payload.units ?? statusUnits
         statusFetchedAt = .now
-        statusUsesOwnerAPI = false
         isOffline = false
 
         if payload.status.reportsLiveTelemetry {
@@ -1521,45 +1643,100 @@ final class AppEnvironment {
     /// exact; later runs pull only the newest page.
     func refreshHistory() async {
         guard !isDemoMode, let profile = selectedProfile, let vehicle = selectedVehicle else { return }
-        // Coalesce: a pull-to-refresh landing on top of the timer should join the
-        // running sync rather than starting a second one.
+        await runHistorySync(profile: profile, vehicle: vehicle)
+    }
+
+    /// The only way a sync is started, the first one included: a pull-to-refresh
+    /// landing on top of one joins it rather than starting a second, and changing
+    /// cars can always call it off.
+    private func runHistorySync(profile: ServerProfile, vehicle: Vehicle, reportsProgress: Bool = false) async {
         if let historyRefreshTask {
             await historyRefreshTask.value
             return
         }
         let task = Task { [weak self] () -> Void in
-            await self?.performHistorySync(profile: profile, vehicle: vehicle)
+            await self?.performHistorySync(profile: profile, vehicle: vehicle, reportsProgress: reportsProgress)
         }
+        let refreshID = UUID()
+        historyRefreshID = refreshID
         historyRefreshTask = task
+        isSyncingHistory = true
         await task.value
+        // A switch may have replaced this sync with the next car's while it was
+        // awaited, and that one is still running.
+        guard historyRefreshID == refreshID else { return }
         historyRefreshTask = nil
+        historyRefreshID = nil
+        isSyncingHistory = false
     }
 
-    private func performHistorySync(profile: ServerProfile, vehicle: Vehicle) async {
+    private func isSelected(_ vehicle: Vehicle, on profile: ServerProfile) -> Bool {
+        selectedProfile?.id == profile.id && selectedVehicle?.id == vehicle.id
+    }
+
+    /// - Parameter reportsProgress: true behind the preparation screen, which counts
+    ///   what has arrived, and where alerts about it would be out of place. A leg that fails does not fail the preparation: a partial
+    ///   history still beats sitting on a spinner.
+    private func performHistorySync(profile: ServerProfile, vehicle: Vehicle, reportsProgress: Bool) async {
         let sync = FleetHistorySync(context: container.mainContext)
         let mode = sync.mode(serverID: profile.id, carID: vehicle.id)
-        isSyncingHistory = true
-        defer { isSyncingHistory = false }
 
         do {
             let client = try client(for: profile)
-            _ = try await sync.run(client: client, serverID: profile.id, carID: vehicle.id, mode: mode)
+            _ = try await sync.run(
+                client: client, serverID: profile.id, carID: vehicle.id, mode: mode
+            ) { [weak self] progress in
+                guard reportsProgress, let self else { return }
+                self.preparation.drives = progress.drivesSeen
+                self.preparation.charges = progress.chargesSeen
+            }
+            try Task.checkCancellation()
+            if reportsProgress { preparation.step = .battery }
             await refreshBatteryHealth(profile: profile, vehicle: vehicle, client: client)
             // Tessalytics Backend computes lifetime totals in one query. Taking
             // them from the server is both faster and exact: the local sums are
             // only as complete as whatever history has been paged so far.
-            serverTotals = try? await backendClient(for: profile).totals(carID: vehicle.id)
+            let totals = try? await backendClient(for: profile).totals(carID: vehicle.id)
+            guard !Task.isCancelled, isSelected(vehicle, on: profile) else { return }
+            serverTotals = totals
             await refreshTrack(profile: profile, vehicle: vehicle)
+            guard !Task.isCancelled else { return }
             isOffline = false
+            if !reportsProgress { await publishInsightNotifications(profile: profile, vehicle: vehicle) }
         } catch {
-            if error is CancellationError { return }
+            if error is CancellationError || Task.isCancelled { return }
             isOffline = true
             lastError = error.userFacingMessage
             diagnostics.record(.failure, error.userFacingMessage, detail: String(describing: error))
         }
+        guard !Task.isCancelled, isSelected(vehicle, on: profile) else { return }
+        if reportsProgress { preparation.step = .finishing }
         // Recompute from whatever landed, so a partial sync still improves things.
         recomputeFleetStatistics(profile: profile, vehicle: vehicle)
         historyRevision += 1
+    }
+
+    /// Announces anything unusual in the history that just arrived.
+    ///
+    /// This used to happen only while the Forecast page was on screen, so an
+    /// owner who switched the alerts on and never opened that page got none.
+    private func publishInsightNotifications(profile: ServerProfile, vehicle: Vehicle) async {
+        let preferences = IntelligenceNotificationPreferences.stored(in: userDefaults)
+        guard !isDemoMode, preferences.enabled, preferences.anomalies else { return }
+        let context = container.mainContext
+        let drives = DriveRepository(context: context)
+            .cached(serverID: profile.id, carID: vehicle.id)
+            .compactMap { AnalyticsDriveSample(record: $0) }
+        guard !drives.isEmpty else { return }
+        // No status: a low battery already has its own alert, with the threshold
+        // the owner chose.
+        let insights = await VehicleIntelligenceService.shared.insights(drives: drives, status: nil)
+        await notifications.publishInsightNotifications(
+            insights: insights,
+            scope: VehicleNotificationScope(serverID: profile.id, carID: vehicle.id),
+            vehicleName: vehicle.name ?? "Your Tesla",
+            preferences: preferences
+        )
     }
 
     private func refreshBatteryHealth(profile: ServerProfile, vehicle: Vehicle, client: any VehicleDataAPI) async {
@@ -1603,44 +1780,6 @@ final class AppEnvironment {
         )
         if let serverTotals { computed.applyServerTotals(serverTotals) }
         fleet = computed
-        recomputeAchievements(profile: profile, vehicle: vehicle, battery: computed.battery)
-    }
-
-    /// Re-judges the achievements against the history just summed.
-    ///
-    /// Shares the fetch above rather than running its own: both read every cached
-    /// drive and charge for the car, and doing that twice on each sync is the
-    /// kind of cost that only shows up on the owner with four years of history.
-    private func recomputeAchievements(
-        profile: ServerProfile,
-        vehicle: Vehicle,
-        battery: FleetStatistics.BatteryHealth?
-    ) {
-        let context = container.mainContext
-        let drives = DriveRepository(context: context).cached(serverID: profile.id, carID: vehicle.id)
-        let charges = ChargeRepository(context: context).cached(serverID: profile.id, carID: vehicle.id)
-        let facts = AchievementFactsBuilder.build(
-            drives: drives,
-            charges: charges,
-            battery: battery,
-            placesVisited: VisitedPlacesModel.places(from: drives.flatMap(\.visitedEndpoints)).count,
-            softwareVersions: softwareVersionCount(serverID: profile.id, carID: vehicle.id),
-            units: statusUnits
-        )
-        let evaluated = AchievementCatalogue.evaluate(facts)
-        guard evaluated != achievements else { return }
-        achievements = evaluated
-        let gameCenter = gameCenter
-        Task { await gameCenter.report(evaluated) }
-    }
-
-    private func softwareVersionCount(serverID: UUID, carID: Int) -> Int {
-        let server = serverID.uuidString
-        let descriptor = FetchDescriptor<FirmwareUpdateRecord>(
-            predicate: #Predicate { $0.serverID == server && $0.carID == carID }
-        )
-        let records = (try? container.mainContext.fetch(descriptor)) ?? []
-        return Set(records.compactMap { $0.version?.nilIfEmpty }).count
     }
 
     /// Fetches the driven path, but only when there is something new to draw.
@@ -1826,7 +1965,6 @@ final class AppEnvironment {
             status = response.status
             statusUnits = response.units
             statusFetchedAt = .now
-            statusUsesOwnerAPI = false
             isOffline = false
             diagnostics.record(
                 .request,
@@ -1853,160 +1991,22 @@ final class AppEnvironment {
                 lastLiveStatusAt = statusFetchedAt ?? .now
             }
         } catch {
-            if error is CancellationError { return }
+            if error is CancellationError || Task.isCancelled { return }
             isOffline = true
             lastError = error.userFacingMessage
             diagnostics.record(.failure, error.userFacingMessage, detail: String(describing: error))
         }
 
-        // Direct live state remains useful when the separate TeslaMate history server is offline.
-        if isOwnerConnected {
-            await refreshOwnerStatus()
-            if statusUsesOwnerAPI { notificationStatus = status }
-        }
-
-        let preferences = IntelligenceNotificationPreferences.stored()
-        if preferences.enabled, let notificationStatus {
-            await IntelligenceNotificationService.shared.updateStatusNotifications(
+        let preferences = IntelligenceNotificationPreferences.stored(in: userDefaults)
+        if let notificationStatus {
+            await notifications.updateStatusNotifications(
                 status: notificationStatus,
+                scope: VehicleNotificationScope(serverID: profile.id, carID: vehicle.id),
                 vehicleName: vehicle.name ?? "Your Tesla",
                 preferences: preferences
             )
         }
     }
-
-    func connectOwnerAPI(refreshToken: String, region: OwnerAPIRegion) async throws {
-        ownerConnectionState = .connecting
-        hasOwnerCredentials = !refreshToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        ownerLastError = nil
-        do {
-            ownerVehicles = try await ownerAPI.configure(refreshToken: refreshToken, region: region)
-            selectedOwnerVehicle = matchingOwnerVehicle() ?? ownerVehicles.first
-            ownerConnectionState = .connected
-            await refreshOwnerStatus()
-        } catch {
-            hasOwnerCredentials = await ownerAPI.isConfigured()
-            ownerConnectionState = .failed
-            ownerLastError = error.localizedDescription
-            throw error
-        }
-    }
-
-    func disconnectOwnerAPI() async {
-        do { try await ownerAPI.disconnect() }
-        catch { ownerLastError = error.localizedDescription }
-        ownerVehicles = []
-        selectedOwnerVehicle = nil
-        ownerConnectionState = .disconnected
-        hasOwnerCredentials = false
-        statusUsesOwnerAPI = false
-        await refreshStatus()
-    }
-
-    func refreshOwnerVehicles() async {
-        guard !isDemoMode, isOwnerConnected else { return }
-        do {
-            ownerVehicles = try await ownerAPI.vehicles()
-            if selectedOwnerVehicle == nil || !ownerVehicles.contains(where: { $0.id == selectedOwnerVehicle?.id }) {
-                selectedOwnerVehicle = matchingOwnerVehicle() ?? ownerVehicles.first
-            }
-            ownerLastError = nil
-            await refreshOwnerStatus()
-        } catch {
-            ownerLastError = error.localizedDescription
-        }
-    }
-
-    func selectOwnerVehicle(_ vehicle: OwnerVehicle) async {
-        selectedOwnerVehicle = vehicle
-        await refreshOwnerStatus()
-    }
-
-    func performOwnerCommand(_ command: OwnerVehicleCommand) async throws {
-        guard let vehicle = selectedOwnerVehicle else { throw OwnerAPIError.vehicleUnavailable }
-        guard !isDemoMode else { return }
-        isOwnerCommandRunning = true
-        defer { isOwnerCommandRunning = false }
-        do {
-            try await ownerAPI.send(command, vehicleID: vehicle.id)
-            ownerLastError = nil
-            await refreshOwnerStatus()
-        } catch {
-            ownerLastError = error.localizedDescription
-            throw error
-        }
-    }
-
-    /// Sends a destination to the car's navigation, if this app can talk to the
-    /// car at all.
-    ///
-    /// Returns `false` when there is no connected Tesla account — not an error,
-    /// just the answer that the caller should hand the destination to the share
-    /// sheet instead and let the owner pass it to the Tesla app. Throws only when
-    /// there *is* a connection and Tesla refused, which is a fact worth showing.
-    @discardableResult
-    func sendDestinationToCar(_ destination: CarDestination) async throws -> Bool {
-        guard isOwnerConnected, let vehicle = selectedOwnerVehicle else { return false }
-        guard !isDemoMode else { return true }
-        isOwnerCommandRunning = true
-        defer { isOwnerCommandRunning = false }
-        do {
-            try await ownerAPI.sendDestination(destination.shareText, vehicleID: vehicle.id)
-            ownerLastError = nil
-            return true
-        } catch {
-            ownerLastError = error.localizedDescription
-            throw error
-        }
-    }
-
-    private func restoreOwnerConnection() async {
-        hasOwnerCredentials = await ownerAPI.isConfigured()
-        guard hasOwnerCredentials else {
-            ownerConnectionState = .disconnected
-            return
-        }
-        ownerConnectionState = .connecting
-        do {
-            ownerVehicles = try await ownerAPI.vehicles()
-            selectedOwnerVehicle = matchingOwnerVehicle() ?? ownerVehicles.first
-            ownerConnectionState = .connected
-        } catch {
-            ownerConnectionState = .failed
-            ownerLastError = error.localizedDescription
-        }
-    }
-
-    private func refreshOwnerStatus() async {
-        guard !isDemoMode, let vehicle = selectedOwnerVehicle else { return }
-        do {
-            let live = try await ownerAPI.vehicleData(vehicleID: vehicle.id)
-            status = live.tessalyticsStatus
-            updateLivePlace(live.tessalyticsStatus)
-            statusUnits = live.tessalyticsUnits
-            statusFetchedAt = .now
-            statusUsesOwnerAPI = true
-            ownerLastError = nil
-            if let profile = selectedProfile, let selectedVehicle {
-                VehicleStatusCache(context: container.mainContext).save(
-                    status: live.tessalyticsStatus,
-                    units: live.tessalyticsUnits,
-                    serverID: profile.id,
-                    carID: selectedVehicle.id,
-                    fetchedAt: statusFetchedAt ?? .now
-                )
-            }
-        } catch {
-            statusUsesOwnerAPI = false
-            ownerLastError = error.localizedDescription
-        }
-    }
-
-    private func matchingOwnerVehicle() -> OwnerVehicle? {
-        guard let name = selectedVehicle?.name?.lowercased() else { return nil }
-        return ownerVehicles.first { $0.displayName?.lowercased() == name }
-    }
-
 
     private func persistVehicles(_ values: [Vehicle]) {
         let context = container.mainContext
@@ -2037,7 +2037,6 @@ final class AppEnvironment {
             status = nil
             statusUnits = cachedSettings(serverID: profile.id)
             statusFetchedAt = nil
-            statusUsesOwnerAPI = false
             restoreLastLiveStatus(profile: profile, vehicle: vehicle)
             return
         }
@@ -2049,7 +2048,6 @@ final class AppEnvironment {
         // one taken while it was awake.
         restoreLastLiveStatus(profile: profile, vehicle: vehicle)
         updateLivePlace(cached.status)
-        statusUsesOwnerAPI = false
     }
 
     private func cachedSettings(serverID: UUID) -> UnitsDTO? {

@@ -1,6 +1,6 @@
 # Original product brief
 
-> This file preserves the project’s original read-only version-one brief for historical context. The current product scope is documented in `README.md`; version 1.1 adds an optional, locally stored Owner API token connection for live state and explicitly confirmed vehicle controls without automatic wake-ups.
+> This file preserves the project’s original read-only version-one brief for historical context. The current product scope is documented in `README.md`. Versions 1.1 to 1.10 also had an optional Owner API connection with vehicle controls; 2.0 removed it.
 
 You are responsible for implementing a production-quality, open-source native iOS application named **Tessalytics**.
 

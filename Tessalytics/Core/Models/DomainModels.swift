@@ -37,7 +37,7 @@ struct ServerProfile: Identifiable, Hashable, Codable, Sendable {
     var isSelected = false
 }
 
-struct ProfileDraft: Sendable {
+struct ProfileDraft: Equatable, Sendable {
     // Names the service the URL must point at: TeslaMate itself does not serve this API.
     var name = "My Tessalytics Backend"
     var serverURL = ""
@@ -134,19 +134,24 @@ struct Vehicle: Identifiable, Hashable, Sendable {
     }
 }
 
+/// Which car, anywhere. A server numbers its own cars, so nearly every server
+/// has a car 1, and so does the demo: the number alone does not say that the car
+/// on screen has changed.
+struct CarIdentity: Hashable, Sendable {
+    let serverID: UUID
+    let carID: Int
+}
+
+extension Vehicle {
+    var identity: CarIdentity { CarIdentity(serverID: serverID, carID: id) }
+}
+
 struct DateRangeFilter: Sendable {
     var start: Date?
     var end: Date?
     var location: String?
     var minimumDistance: Double?
     var maximumDistance: Double?
-}
-
-enum AnalyticsPeriod: String, CaseIterable, Identifiable, Sendable {
-    case sevenDays = "7 days", thirtyDays = "30 days", currentMonth = "This month"
-    case previousMonth = "Last month", currentYear = "This year", allTime = "All time"
-    case custom = "Custom"
-    var id: Self { self }
 }
 
 extension Authentication {

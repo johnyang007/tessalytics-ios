@@ -9,6 +9,7 @@ import SwiftUI
 /// open — is refused.
 struct PairedBrowsersView: View {
     @Environment(AppEnvironment.self) private var environment
+    @Environment(\.locale) private var locale
 
     @State private var sessions: [WebSessionSummary] = []
     @State private var isLoading = false
@@ -16,101 +17,87 @@ struct PairedBrowsersView: View {
     @State private var isPairing = false
 
     var body: some View {
-        List {
+        SettingsPage {
             if environment.selectedProfile == nil || environment.isDemoMode {
                 Section {
-                    Label(
-                        environment.isDemoMode
+                    SettingsMessage(
+                        text: environment.isDemoMode
                             ? "Demo mode has no server to sign in to."
                             : "Connect your Tessalytics Backend to sign a browser in.",
-                        systemImage: "info.circle"
+                        symbol: "info.circle"
                     )
-                    .foregroundStyle(.secondary)
                 }
             } else {
                 Section {
-                    Button {
-                        isPairing = true
-                    } label: {
-                        Label("Sign in a browser", systemImage: "qrcode.viewfinder")
+                    Button { isPairing = true } label: {
+                        SettingsLabel(title: "Sign in a browser", symbol: "qrcode.viewfinder")
                     }
                     .accessibilityIdentifier("paired-browsers-add")
                 } footer: {
-                    Text("""
-                    Open the dashboard on the car's screen, then scan the code it shows. A paired browser gets \
-                    read-only access; vehicle actions always need this app's server token.
-                    """)
+                    SettingsNote("Open the dashboard on the car's screen, then scan the code it shows. A paired browser can only read.")
                 }
 
                 Section {
                     if isLoading && sessions.isEmpty {
                         ProgressView()
                     } else if sessions.isEmpty {
-                        Text("No browsers are signed in.")
-                            .foregroundStyle(.secondary)
+                        SettingsMessage(text: "No browsers are signed in.")
                     } else {
-                        ForEach(sessions) { session in
-                            row(session)
-                        }
+                        ForEach(sessions, content: row)
+                    }
+                    if let message {
+                        SettingsMessage(text: message, tone: .fast, symbol: "exclamationmark.triangle.fill")
                     }
                 } header: {
                     Text("Signed in")
                 } footer: {
                     // Worth saying plainly: it explains both a disappearing list
                     // and why nothing here is a long-term grant.
-                    Text("Restarting the server signs every browser out.")
-                }
-
-                if let message {
-                    Section {
-                        Text(message).foregroundStyle(TessalyticsTheme.warning)
-                    }
+                    SettingsNote("Restarting the server signs every browser out.")
                 }
             }
         }
         .navigationTitle("Paired browsers")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await load() }
         .task { await load() }
-        .sheet(isPresented: $isPairing, onDismiss: { Task { await load() } }) {
-            WebPairingSheet()
-        }
+        .sheet(isPresented: $isPairing, onDismiss: { Task { await load() } }) { WebPairingSheet() }
         .accessibilityIdentifier("paired-browsers-screen")
     }
 
     private func row(_ session: WebSessionSummary) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(session.label).font(.body.weight(.semibold))
-                Spacer()
-                StatusBadge(text: session.scope == "read" ? "Read-only" : session.scope, color: TessalyticsTheme.steel)
-            }
-            if let address = session.address {
-                Text(address).font(.caption).foregroundStyle(.secondary)
-            }
-            HStack(spacing: 10) {
-                if let lastSeenAt = session.lastSeenAt {
-                    Text(AppText.format("Last seen %@", lastSeenAt.formatted(.relative(presentation: .named))))
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.label).textRole(.title).foregroundStyle(DS.textPrimary)
+                if let address = session.address {
+                    Text(address).textRole(.caption).foregroundStyle(DS.textSecondary)
                 }
-                if let expiresAt = session.expiresAt {
-                    Text(AppText.format("Expires %@", expiresAt.formatted(date: .abbreviated, time: .omitted)))
-                }
+                Text(line([
+                    session.lastSeenAt.map {
+                        locale.appFormat("Last seen %@", $0.formatted(.relative(presentation: .named).locale(locale)))
+                    },
+                    session.expiresAt.map {
+                        locale.appFormat("Expires %@", $0.formatted(.dateTime.month(.abbreviated).day().locale(locale)))
+                    }
+                ]))
+                .textRole(.micro)
+                .foregroundStyle(DS.textTertiary)
             }
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            StatusPill(text: session.scope == "read" ? "Read-only" : session.scope)
         }
-        .swipeActions {
-            Button(role: .destructive) {
-                Task { await revoke(session) }
-            } label: {
-                Label("Revoke", systemImage: "xmark.circle")
-            }
-        }
-        .contextMenu {
-            Button(role: .destructive) {
-                Task { await revoke(session) }
-            } label: {
-                Label("Revoke access", systemImage: "xmark.circle")
-            }
+        .padding(.vertical, 4)
+        .swipeActions { revokeButton(session) }
+        .contextMenu { revokeButton(session) }
+        .accessibilityElement(children: .combine)
+        .accessibilityAction(named: Text("Sign out")) { Task { await revoke(session) } }
+    }
+
+    private func revokeButton(_ session: WebSessionSummary) -> some View {
+        Button(role: .destructive) {
+            Task { await revoke(session) }
+        } label: {
+            Label("Sign out", systemImage: "xmark.circle")
         }
     }
 

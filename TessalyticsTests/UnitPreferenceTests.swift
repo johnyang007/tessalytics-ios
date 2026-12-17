@@ -108,26 +108,14 @@ final class UnitConversionReachesTheScreenTests: XCTestCase {
 
     private let imperialCar = UnitsDTO(unitOfLength: "mi", unitOfPressure: "psi", unitOfTemperature: "F")
 
-    func testTheHeroRangeIsConvertedNotJustRelabelled() {
-        let summary = VehicleHeroSummary(
-            status: status(rangeMiles: 238, odometerMiles: 18_642),
-            units: imperialCar.with(preference: .metric)
-        )
-        XCTAssertTrue(summary.rangeLabel.hasPrefix("km"), summary.rangeLabel)
+    func testARangeIsConvertedNotJustRelabelled() {
+        let range = status(rangeMiles: 238, odometerMiles: 18_642).batteryDetails?.displayRange?.value
         XCTAssertEqual(
-            Double(summary.rangeValue.replacingOccurrences(of: ",", with: "")) ?? 0,
-            383.02,
-            accuracy: 0.1,
+            ValueFormatting.distance(range, units: imperialCar.with(preference: .metric), digits: 0), "383 km",
             "238 miles is 383 km, and the label already says km"
         )
-    }
-
-    func testFollowingTheCarLeavesTheHeroFiguresAlone() {
-        let summary = VehicleHeroSummary(
-            status: status(rangeMiles: 238, odometerMiles: 18_642),
-            units: imperialCar.with(preference: .automatic)
+        XCTAssertEqual(
+            ValueFormatting.distance(range, units: imperialCar.with(preference: .automatic), digits: 0), "238 mi"
         )
-        XCTAssertTrue(summary.rangeLabel.hasPrefix("mi"))
-        XCTAssertEqual(Double(summary.rangeValue.replacingOccurrences(of: ",", with: "")) ?? 0, 238, accuracy: 0.01)
     }
 }

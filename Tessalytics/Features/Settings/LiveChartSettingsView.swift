@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Which charts the home screen draws while the car is driving.
+/// Which charts the live screen draws while the car is driving.
 ///
-/// Live charts are the one part of the app where taste genuinely differs: someone
-/// watching consumption on a long trip and someone watching power out of a
-/// junction want different screens, and neither wants to scroll past the other's.
-/// So this is a choice rather than a default, including the choice of none.
+/// Someone watching the battery on a long trip and someone watching power out of
+/// a junction want different screens, and neither wants to scroll past the
+/// other's. So this is a choice rather than a default, including the choice of
+/// none.
 struct LiveChartSettingsView: View {
+    @Environment(\.locale) private var locale
     @AppStorage(LiveChartPreferences.metricsKey)
     private var storedMetrics = LiveChartPreferences.defaultEncodedMetrics
     @AppStorage(LiveChartPreferences.windowKey)
@@ -17,35 +18,37 @@ struct LiveChartSettingsView: View {
     }
 
     var body: some View {
-        List {
+        SettingsPage {
             Section {
                 ForEach(LiveChartMetric.allCases) { metric in
                     Toggle(isOn: binding(for: metric)) {
-                        Label(metric.title, systemImage: metric.symbol)
+                        SettingsLabel(title: metric.title, symbol: metric.symbol)
                     }
+                    .tint(Tone.live.fill)
                     .accessibilityIdentifier("live-chart-toggle-\(metric.rawValue)")
                 }
             } header: {
-                Label("Charts while driving", systemImage: "chart.xyaxis.line")
+                Text("Charts while driving")
             } footer: {
-                Text("Drawn under the vehicle card while the car is moving.")
+                SettingsNote("Drawn on the full-screen live view while the car is moving.")
             }
 
             Section {
-                Picker("Window", selection: windowBinding) {
+                Picker("How far back", selection: windowBinding) {
                     ForEach(LiveChartPreferences.windowChoices, id: \.self) { minutes in
-                        Text(AppText.format("%@ min", "\(minutes)")).tag(minutes)
+                        Text(locale.appFormat("%@ min", "\(minutes)")).tag(minutes)
                     }
                 }
                 .pickerStyle(.segmented)
                 .accessibilityIdentifier("live-chart-window")
             } header: {
-                Label("How far back", systemImage: "clock.arrow.circlepath")
+                Text("How far back")
             } footer: {
-                Text("Kept in memory for fifteen minutes, then discarded.")
+                SettingsNote("Kept in memory for fifteen minutes, then discarded.")
             }
         }
         .navigationTitle("Live charts")
+        .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("live-chart-settings")
     }
 

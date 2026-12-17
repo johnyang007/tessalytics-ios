@@ -34,6 +34,47 @@ enum DemoExperience {
         )
     }
 
+    /// A second car on the same server, for the switcher. Only with
+    /// `-ui-demo-two-cars`: most owners have one, and the demo shows that first.
+    static var secondVehicle: Vehicle {
+        Vehicle(
+            serverID: profileID,
+            id: 2,
+            name: "Comet",
+            model: "Model 3",
+            trim: "Performance",
+            totalDrives: 0,
+            totalCharges: 0,
+            totalUpdates: 0
+        )
+    }
+
+    static func secondStatus(now: Date = .now) -> VehicleStatus {
+        let first = status(now: now)
+        return VehicleStatus(
+            displayName: "Comet",
+            state: "online",
+            stateSince: FlexibleDate(now.addingTimeInterval(-5_400)),
+            odometer: 7_215,
+            carStatus: CarStatusDTO(
+                healthy: true, locked: true, sentryMode: true,
+                windowsOpen: false, doorsOpen: false, trunkOpen: false, frunkOpen: false
+            ),
+            carDetails: CarDetailsDTO(model: "Model 3", trimBadging: "Performance", efficiency: 0.165),
+            carGeodata: CarGeodataDTO(geofence: nil, location: CoordinateDTO(latitude: 37.4275, longitude: -122.1697)),
+            carVersions: first.carVersions,
+            drivingDetails: first.drivingDetails,
+            climateDetails: ClimateDetailsDTO(
+                isClimateOn: true, insideTemp: 19, outsideTemp: 18, isPreconditioning: false, climateKeeperMode: "off"
+            ),
+            batteryDetails: StatusBatteryDTO(
+                estBatteryRange: 151, ratedBatteryRange: 148, idealBatteryRange: 156, batteryLevel: 54, usableBatteryLevel: 54
+            ),
+            chargingDetails: first.chargingDetails,
+            tpmsDetails: TPMSDTO(tpmsPressureFl: 41.8, tpmsPressureFr: 41.6, tpmsPressureRl: 42.0, tpmsPressureRr: 36.2)
+        )
+    }
+
     /// A sleeping car, shaped exactly like TeslaMateApi's real offline payload:
     /// zero-valued live telemetry and an empty charging state. Used to exercise
     /// the dashboard's history-first presentation.
@@ -446,16 +487,16 @@ enum DemoExperience {
     )
 
     @MainActor
-    static func seed(in context: ModelContext, now: Date = .now, offline: Bool = false) {
+    static func seed(in context: ModelContext, now: Date = .now, offline: Bool = false, twoCars: Bool = false) {
         clearPreviouslyGeneratedData(in: context)
-        seedVehicle(in: context)
+        seedVehicle(vehicle, in: context)
         seedSettings(in: context)
         seedDrives(in: context, now: now)
         seedTrack(in: context, now: now)
         seedCharges(in: context, now: now)
         seedSoftwareUpdates(in: context, now: now)
         seedBatteryHealth(in: context, now: now)
-        seedSyncMarker(in: context, now: now)
+        seedSyncMarker(in: context, carID: carID, now: now)
         VehicleStatusCache(context: context).save(
             status: offline ? offlineStatus(now: now) : status(now: now),
             units: units,
@@ -463,7 +504,23 @@ enum DemoExperience {
             carID: carID,
             fetchedAt: now
         )
+        if twoCars { seedSecondVehicle(in: context, now: now) }
         try? context.save()
+    }
+
+    /// The second car has been read but never driven, so every page of it shows
+    /// its own empty state rather than the first car's history.
+    @MainActor
+    private static func seedSecondVehicle(in context: ModelContext, now: Date) {
+        seedVehicle(secondVehicle, in: context)
+        seedSyncMarker(in: context, carID: secondVehicle.id, now: now)
+        VehicleStatusCache(context: context).save(
+            status: secondStatus(now: now.addingTimeInterval(-240)),
+            units: units,
+            serverID: profileID,
+            carID: secondVehicle.id,
+            fetchedAt: now.addingTimeInterval(-240)
+        )
     }
 
     @MainActor
@@ -482,8 +539,8 @@ enum DemoExperience {
     }
 
     @MainActor
-    private static func seedVehicle(in context: ModelContext) {
-        let key = VehicleRecord.key(serverID: profileID, carID: carID)
+    private static func seedVehicle(_ vehicle: Vehicle, in context: ModelContext) {
+        let key = VehicleRecord.key(serverID: profileID, carID: vehicle.id)
         let descriptor = FetchDescriptor<VehicleRecord>(predicate: #Predicate { $0.cacheKey == key })
         if let record = try? context.fetch(descriptor).first {
             record.update(vehicle)
@@ -552,6 +609,19 @@ enum DemoExperience {
         )
     }
 
+    /// The same paths, for the drives within a period: what the server answers
+    /// when it is given dates.
+    @MainActor
+    static func track(in context: ModelContext, serverID: UUID, carID: Int, range: Range<Date>) -> [[CoordinateDTO]] {
+        let repository = DriveRepository(context: context)
+        return repository.cached(serverID: serverID, carID: carID, limit: nil)
+            .filter { $0.startDate.map(range.contains) ?? false }
+            .compactMap { repository.cachedDetailPayload(serverID: serverID, carID: carID, driveID: $0.driveID) }
+            .compactMap { try? JSONDecoder.tessalytics.decode(DriveDetailDTO.self, from: $0) }
+            .map { $0.driveDetails.map(\.coordinate) }
+            .filter { $0.count > 1 }
+    }
+
     @MainActor
     private static func seedCharges(in context: ModelContext, now: Date) {
         let samples = DemoAnalyticsFactory.samples(now: now).charges
@@ -610,7 +680,7 @@ enum DemoExperience {
     /// Demo data is a complete synthetic history, so the fleet totals should not
     /// claim to be mid-sync.
     @MainActor
-    private static func seedSyncMarker(in context: ModelContext, now: Date) {
+    private static func seedSyncMarker(in context: ModelContext, carID: Int, now: Date) {
         let key = FleetHistorySync.metadataKey(serverID: profileID, carID: carID)
         let descriptor = FetchDescriptor<SyncMetadataRecord>(predicate: #Predicate { $0.cacheKey == key })
         if let existing = try? context.fetch(descriptor).first {
@@ -720,8 +790,11 @@ enum DemoExperience {
         now: Date,
         ledger: [Int: DemoLevelWindow]
     ) -> (summary: DriveSummaryDTO, detail: DriveDetailDTO) {
-        let startName = sample.id.isMultiple(of: 2) ? "Home" : "Office"
-        let endName = sample.destination ?? "Downtown"
+        // The second drive of a day is the way back from the first.
+        let isReturn = !sample.id.isMultiple(of: 2)
+        let outward = DemoAnalyticsFactory.destinations[(sample.id / 10) % DemoAnalyticsFactory.destinations.count]
+        let startName = isReturn ? outward : "Home"
+        let endName = isReturn ? "Home" : outward
         let startCoordinate = coordinate(for: startName)
         let endCoordinate = coordinate(for: endName)
         let duration = sample.durationMinutes ?? 28
@@ -756,8 +829,8 @@ enum DemoExperience {
             batteryDetails: LevelWindowDTO(
                 startBatteryLevel: startLevel,
                 endBatteryLevel: endLevel,
-                startUsableBatteryLevel: startLevel - 1,
-                endUsableBatteryLevel: endLevel - 1
+                startUsableBatteryLevel: startLevel,
+                endUsableBatteryLevel: endLevel
             ),
             rangeRated: RangeWindowDTO(
                 startRange: ratedRange(atLevel: startLevel, odometer: odometerStart),
@@ -779,8 +852,8 @@ enum DemoExperience {
                 speed: index == 0 || index == 6 ? 0 : 24 + Double((index * 9 + abs(sample.id)) % 38),
                 power: index == 0 || index == 6 ? 0 : 12 + Double(index * 8),
                 odometer: odometerStart + distance * progress,
-                batteryLevel: 78 - Int(progress * max(2, distance / 5)),
-                elevation: 12 + Double(index * 5),
+                batteryLevel: startLevel - Int((progress * Double(startLevel - endLevel)).rounded()),
+                elevation: 24 + 18 * sin(progress * .pi * 1.6 + Double(sample.id % 7)),
                 climateInfo: DriveClimateDTO(insideTemp: 21, outsideTemp: summary.outsideTempAvg)
             )
         }
@@ -807,14 +880,18 @@ enum DemoExperience {
         now: Date,
         ledger: [Int: DemoLevelWindow]
     ) -> (summary: ChargeSummaryDTO, detail: ChargeDetailDTO) {
-        let duration = sample.durationMinutes ?? 90
-        let endDate = sample.date.addingTimeInterval(Double(duration) * 60)
-        let energy = sample.energy ?? 24
+        let isFastCharge = sample.location?.localizedCaseInsensitiveContains("Supercharger") == true
         let chargeOdometer = odometer(at: sample.date, now: now)
         let window = ledger[sample.id]
-            ?? DemoLevelWindow(start: 34, end: min(90, 34 + max(6, Int(energy / 0.784))))
+            ?? DemoLevelWindow(start: 34, end: 80)
         let startLevel = window.start
         let endLevel = window.end
+        // Energy, time and price all follow from the levels, so a session's own
+        // figures agree with each other.
+        let energy = Double(endLevel - startLevel) * 0.784
+        let duration = Int((energy / (isFastCharge ? 107 : 7.6) * 60).rounded()) + 1
+        let endDate = sample.date.addingTimeInterval(Double(duration) * 60)
+        let rate = (sample.cost ?? 0) / max(sample.energy ?? 1, 1)
         let summary = ChargeSummaryDTO(
             chargeId: sample.id,
             startDate: FlexibleDate(sample.date),
@@ -822,7 +899,7 @@ enum DemoExperience {
             address: sample.location,
             chargeEnergyAdded: energy,
             chargeEnergyUsed: energy * 1.07,
-            cost: sample.cost,
+            cost: energy * rate,
             durationMin: duration,
             durationStr: "\(duration) min",
             outsideTempAvg: 18,
@@ -842,7 +919,6 @@ enum DemoExperience {
             ),
             rangeIdeal: nil
         )
-        let isFastCharge = sample.location?.localizedCaseInsensitiveContains("Supercharger") == true
         let points = (0..<8).map { index in
             let progress = Double(index) / 7
             return ChargePointDTO(

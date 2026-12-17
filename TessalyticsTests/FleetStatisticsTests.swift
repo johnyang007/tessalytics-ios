@@ -222,6 +222,15 @@ final class FleetStatisticsTests: XCTestCase {
         XCTAssertEqual(metric[0].capacity, 71.85, accuracy: 0.05)
     }
 
+    /// The stored range is in the server's unit whichever one is being read.
+    func testChoosingOtherUnitsDoesNotChangeThePack() {
+        let record = charge(id: 1, added: 30, used: 32, odometer: 1_000, endRange: 438.5, endLevel: 83)
+        let read = CapacityModel.observations(
+            charges: [record], ratedEfficiency: 13.6, units: UnitsDTO.metricDefaults.with(preference: .imperial)
+        )
+        XCTAssertEqual(read[0].capacity, 71.85, accuracy: 0.05)
+    }
+
     func testCapacityModelSkipsUnusableAndImplausibleRows() {
         let observations = CapacityModel.observations(
             charges: [

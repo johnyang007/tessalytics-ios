@@ -32,4 +32,4 @@ Every request sends an explicit `Tessalytics/<version>` User-Agent because some 
 
 TeslaMateApi versions and database completeness differ. Upstream response structs sometimes expose non-optional primitives for data that may be absent in practice; Tessalytics deliberately models display-only values as optional and never substitutes zero for missing values.
 
-TeslaMateApi command, wake-up, and logging-control endpoints are not represented in the TeslaMate client protocol or UI. Optional direct controls use a separate Owner API session, always require device-owner authentication, and never wake a vehicle automatically.
+TeslaMateApi command, wake-up, and logging-control endpoints are not represented in the app.

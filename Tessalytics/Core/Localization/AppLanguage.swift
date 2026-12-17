@@ -42,6 +42,18 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
         self == .system ? nil : rawValue
     }
 
+    /// The locale to read the app in, or `nil` to follow the phone.
+    ///
+    /// Only the language changes. Where somebody lives, and whether their clock
+    /// counts to twelve, is not something choosing German says anything about.
+    func locale(keepingRegionOf phone: Locale = .current) -> Locale? {
+        guard let localizationCode else { return nil }
+        var components = Locale.Components(identifier: localizationCode)
+        components.region = phone.region
+        components.hourCycle = phone.hourCycle
+        return Locale(components: components)
+    }
+
     static let storageKey = "appLanguage"
 }
 
@@ -101,8 +113,7 @@ extension Locale {
                 // Simplified and traditional are different scripts with different
                 // vocabulary, and each has its own catalogue. Region stands in for
                 // script where the identifier does not name one.
-                let traditional = ["Hant", "TW", "HK", "MO"]
-                return traditional.contains(where: { identifier.contains($0) }) ? "zh-Hant" : "zh-Hans"
+                return locale.language.maximalIdentifier.contains("Hant") ? "zh-Hant" : "zh-Hans"
             }
             for code in ["de", "fr", "ja"] where identifier.hasPrefix(code) { return code }
             // Anything else reads English rather than whatever the development
@@ -149,5 +160,13 @@ enum AppText {
 
     static func format(_ key: String, _ arguments: CVarArg...) -> String {
         String(format: locale.appString(key), locale: locale, arguments: arguments)
+    }
+}
+
+extension Date {
+    /// A date or a time in the app's language, which need not be the phone's.
+    /// `formatted(date:time:)` always answers in the phone's.
+    func appFormatted(date: Date.FormatStyle.DateStyle, time: Date.FormatStyle.TimeStyle) -> String {
+        formatted(Date.FormatStyle(date: date, time: time, locale: AppText.locale))
     }
 }

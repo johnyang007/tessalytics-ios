@@ -14,8 +14,8 @@ settings:
     SWIFT_VERSION: 6.0
     DEVELOPMENT_TEAM: P8FYZDZ6AA
     CODE_SIGN_STYLE: Automatic
-    CURRENT_PROJECT_VERSION: 202608251806
-    MARKETING_VERSION: 1.10.0
+    CURRENT_PROJECT_VERSION: 202612170000
+    MARKETING_VERSION: 2.0.0
     ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: YES
 targets:
   Tessalytics:
@@ -32,7 +32,10 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
-        INFOPLIST_KEY_NSFaceIDUsageDescription: Confirm vehicle commands before Tessalytics sends them.
+        # Approving a browser asks for the device owner. Without this key iOS will
+        # not let the app use Face ID. Both prompts are translated in
+        # Resources/<code>.lproj/InfoPlist.strings.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: Confirm it is you before a browser gets read-only access.
         # Scanning the pairing code the web dashboard displays. The camera is used
         # for nothing else: no photos are taken, kept, or sent anywhere.
         INFOPLIST_KEY_NSCameraUsageDescription: Scan the pairing code shown by the Tessalytics dashboard to sign a browser in.

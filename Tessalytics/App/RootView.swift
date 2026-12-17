@@ -22,10 +22,8 @@ struct RootView: View {
             phaseContent
             #endif
         }
-        .tint(TessalyticsTheme.accent)
-        // Once, at launch. Game Center may answer "signed out", which is fine:
-        // the achievements are computed on the device either way.
-        .task { environment.gameCenter.authenticate() }
+        .tint(Tone.live.text)
+        .followsChosenAppearance()
     }
 
     @ViewBuilder private var phaseContent: some View {
@@ -33,6 +31,8 @@ struct RootView: View {
             switch environment.phase {
             case .loading:
                 ProgressView("Opening Tessalytics…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .pageCanvas()
             case .onboarding:
                 OnboardingView()
             case .preparing:
@@ -42,28 +42,18 @@ struct RootView: View {
                     onSkip: { environment.finishPreparing() }
                 )
             case .ready:
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-ui-drive-detail") {
-                    NavigationStack { DriveDetailView(driveID: 1) }
-                } else if ProcessInfo.processInfo.arguments.contains("-ui-drives") {
-                    DriveHistoryView()
-                } else if ProcessInfo.processInfo.arguments.contains("-ui-charges") {
-                    ChargeHistoryView()
-                } else if ProcessInfo.processInfo.arguments.contains("-ui-insights") {
-                    InsightsView()
-                } else if ProcessInfo.processInfo.arguments.contains("-ui-analytics") {
-                    NavigationStack { AnalyticsDashboardView() }
-                } else if ProcessInfo.processInfo.arguments.contains("-ui-battery") {
-                    NavigationStack { BatteryHealthView() }
-                } else if ProcessInfo.processInfo.arguments.contains("-ui-intelligence") {
-                    NavigationStack { IntelligenceView() }
-                } else {
-                    MainTabView()
-                }
-                #else
-                MainTabView()
-                #endif
+                MainTabView(page: initialPage)
             }
         }
+    }
+
+    /// Where a test or a screenshot run asks to start.
+    private var initialPage: MainTabView.Page {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-ui-activity") { return .activity }
+        if arguments.contains("-ui-insights") { return .insights }
+        #endif
+        return .vehicle
     }
 }

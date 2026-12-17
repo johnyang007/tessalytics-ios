@@ -48,15 +48,15 @@ enum ClientError: Error, Equatable, LocalizedError, Sendable {
 
     var errorDescription: String? {
         switch self {
-        case .invalidConfiguration: "Enter a valid server URL. HTTPS is recommended; HTTP must be explicitly enabled."
-        case .transport: "The server could not be reached. Check the address and network connection."
-        case .badToken: "Authentication failed. Check the configured credentials."
-        case .forbidden: "This operation is disabled or forbidden by the server."
-        case .notFound: "The requested vehicle or record is no longer available."
-        case .rateLimited: "The server is receiving too many requests. Try again shortly."
-        case .backendUnavailable: "The server or one of its data sources is temporarily unavailable."
-        case .decoding: "The server responded, but its data is not compatible with this version of Tessalytics."
-        case .unexpectedStatus(let code): "The server returned an unexpected response (HTTP \(code))."
+        case .invalidConfiguration: AppText.string("Enter a valid server URL. HTTPS is recommended; HTTP must be explicitly enabled.")
+        case .transport: AppText.string("The server could not be reached. Check the address and network connection.")
+        case .badToken: AppText.string("Authentication failed. Check the configured credentials.")
+        case .forbidden: AppText.string("This operation is disabled or forbidden by the server.")
+        case .notFound: AppText.string("The requested vehicle or record is no longer available.")
+        case .rateLimited: AppText.string("The server is receiving too many requests. Try again shortly.")
+        case .backendUnavailable: AppText.string("The server or one of its data sources is temporarily unavailable.")
+        case .decoding: AppText.string("The server responded, but its data is not compatible with this version of Tessalytics.")
+        case .unexpectedStatus(let code): AppText.format("The server returned an unexpected response (HTTP %@).", "\(code)")
         case .serverMessage(let message): message
         }
     }
@@ -104,6 +104,6 @@ extension Error {
     /// wording as the request client, and a second copy is how the two drift.
     var userFacingMessage: String {
         if let error = self as? ClientError { return error.localizedDescription }
-        return "The server could not be reached. Cached history remains available."
+        return AppText.string("The server could not be reached. Cached history remains available.")
     }
 }

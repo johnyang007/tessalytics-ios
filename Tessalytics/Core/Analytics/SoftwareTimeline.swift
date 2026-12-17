@@ -32,8 +32,12 @@ struct SoftwareVersionPeriod: Identifiable, Equatable, Sendable {
     /// How long it ran, in words.
     func durationDescription(now: Date = .now) -> String {
         let days = days(now: now)
-        let counted = days == 0 ? "Under a day" : "\(days) day\(days == 1 ? "" : "s")"
-        return isCurrent ? "\(counted) so far" : counted
+        let counted = switch days {
+        case 0: AppText.string("Under a day")
+        case 1: AppText.string("1 day")
+        default: AppText.format("%@ days", "\(days)")
+        }
+        return isCurrent ? AppText.format("%@ so far", counted) : counted
     }
 }
 

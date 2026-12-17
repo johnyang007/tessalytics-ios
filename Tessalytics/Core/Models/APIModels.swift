@@ -1,3 +1,4 @@
+import CoreLocation
 import Foundation
 
 struct Envelope<T: Decodable & Sendable>: Decodable, Sendable { let data: T }
@@ -124,6 +125,13 @@ extension UnitsDTO {
         return sourceLengthSymbol == "km" ? value * Self.milesPerKilometre : value / Self.milesPerKilometre
     }
 
+    /// The other way: a distance the owner typed, in the unit the server stores.
+    func sourceDistance(fromDisplayed value: Double?) -> Double? {
+        guard let value else { return nil }
+        guard lengthSymbol != sourceLengthSymbol else { return value }
+        return sourceLengthSymbol == "km" ? value / Self.milesPerKilometre : value * Self.milesPerKilometre
+    }
+
     /// Speed converts by the same factor as distance: miles per hour and
     /// kilometres per hour differ only in the distance.
     func displaySpeed(_ value: Double?) -> Double? { displayDistance(value) }
@@ -234,6 +242,15 @@ struct CoordinateDTO: Codable, Hashable, Sendable {
     /// Whether this is a position rather than the null island a server reports
     /// when it has none.
     var isReported: Bool { abs(latitude) > 0.0001 || abs(longitude) > 0.0001 }
+
+    /// Where to draw this on Apple's map.
+    ///
+    /// Every map in the app takes its coordinates from here. They are drawn as
+    /// reported: checked against real drives in mainland China, they line up with
+    /// the map there and need no conversion.
+    var mapCoordinate: CLLocationCoordinate2D {
+        CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
+    }
 }
 struct CarVersionsDTO: Codable, Sendable { let version: String?; let updateAvailable: Bool?; let updateVersion: String? }
 /// The live driving block.

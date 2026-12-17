@@ -57,19 +57,31 @@ enum VisitedPlacesModel {
         )
     }
 
-    /// The endpoints in the order they were visited.
+    /// The stops a run of drives made, each counted once.
     ///
-    /// Consecutive duplicates are dropped: the end of one drive and the start of
-    /// the next are the same spot, and a zero-length segment renders as a blob.
-    static func route(from endpoints: [VisitedEndpoint], limit: Int = 400) -> [VisitedEndpoint] {
-        let ordered = endpoints.filter(\.isPlausible).sorted { $0.date < $1.date }
-        var route: [VisitedEndpoint] = []
-        for endpoint in ordered {
-            if let last = route.last, last.isSameSpot(as: endpoint) { continue }
-            route.append(endpoint)
+    /// A drive ends where the next one starts, so counting both ends would call
+    /// every stop two visits. The start only counts when the car was not already
+    /// there: the first drive on record, or one after a gap in the log.
+    static func visits(_ drives: [[VisitedEndpoint]]) -> [VisitedEndpoint] {
+        var visits: [VisitedEndpoint] = []
+        for drive in drives.filter({ !$0.isEmpty }).sorted(by: { $0[0].date < $1[0].date }) {
+            let plausible = drive.filter(\.isPlausible)
+            if plausible.count > 1, let start = plausible.first,
+               visits.last.map({ $0.metres(to: start) > mergeRadiusMetres }) ?? true {
+                visits.append(start)
+            }
+            if let end = plausible.last { visits.append(end) }
         }
-        // Keep the most recent, which is the part of the map an owner recognises.
-        return route.count > limit ? Array(route.suffix(limit)) : route
+        return visits
+    }
+
+    fileprivate static func metres(
+        _ latitude: Double, _ longitude: Double, _ otherLatitude: Double, _ otherLongitude: Double
+    ) -> Double {
+        let metresPerDegree = 111_320.0
+        let dLatitude = (otherLatitude - latitude) * metresPerDegree
+        let dLongitude = (otherLongitude - longitude) * metresPerDegree * cos(latitude * .pi / 180)
+        return (dLatitude * dLatitude + dLongitude * dLongitude).squareRoot()
     }
 
     /// One place under construction, tracking its centroid as stops are added.
@@ -117,10 +129,7 @@ enum VisitedPlacesModel {
         /// Equirectangular approximation, which is exact enough over a hundred
         /// metres and avoids a trigonometric call per comparison.
         private func metres(from endpoint: VisitedEndpoint) -> Double {
-            let metresPerDegree = 111_320.0
-            let dLatitude = (endpoint.latitude - latitude) * metresPerDegree
-            let dLongitude = (endpoint.longitude - longitude) * metresPerDegree * cos(latitude * .pi / 180)
-            return (dLatitude * dLatitude + dLongitude * dLongitude).squareRoot()
+            VisitedPlacesModel.metres(latitude, longitude, endpoint.latitude, endpoint.longitude)
         }
     }
 }
@@ -133,9 +142,10 @@ extension VisitedEndpoint {
         return abs(latitude) > 0.0001 || abs(longitude) > 0.0001
     }
 
-    func isSameSpot(as other: VisitedEndpoint) -> Bool {
-        abs(latitude - other.latitude) < 0.0002 && abs(longitude - other.longitude) < 0.0002
+    func metres(to other: VisitedEndpoint) -> Double {
+        VisitedPlacesModel.metres(latitude, longitude, other.latitude, other.longitude)
     }
+
 }
 
 extension DriveRecord {

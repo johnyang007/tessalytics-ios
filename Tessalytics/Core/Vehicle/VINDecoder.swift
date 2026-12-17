@@ -42,7 +42,6 @@ struct TeslaVIN: Equatable, Sendable {
     /// lookup rather than deciding it.
     let modelYear: Int
 
-    var isModel3: Bool { model == "3" }
     var isModelY: Bool { model == "Y" }
 }
 

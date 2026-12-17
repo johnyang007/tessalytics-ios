@@ -1,32 +1,25 @@
-# Intelligence methodology
+# Estimates and checks
 
-Tessalytics Intelligence turns synchronized TeslaMate history into transparent, on-device estimates. It does not upload history to an analytics service and does not claim to provide machine-learning or safety-critical predictions.
+Everything here runs on the device over synchronized TeslaMate history. Nothing is uploaded and nothing is machine learning.
 
-## Forecasts
+## Charging forecast
 
-- **Next seven days of travel:** The engine builds a complete 56-day daily series, including zero-distance days, then averages matching weekdays. The shaded chart band reflects historical variation for each weekday.
-- **Next likely charge:** The engine uses the median interval between completed charges, excluding intervals shorter than six hours or longer than fourteen days. The prediction advances by that interval until it falls in the future.
-- **Next 30-day charging cost:** Reported charging costs from up to sixty recent days are normalized by covered days and projected over thirty days.
-- **Typical efficiency:** The median reported consumption across up to ninety recent days reduces the impact of individual outliers.
+While the car is charging, the app forecasts the charge level over time and when it reaches the limit (`ChargeProjection`).
 
-## Confidence
+- **Below 10 kW** the rate is treated as constant, because the charger is the limit rather than the pack.
+- **Above 10 kW** it uses the taper this car has shown in earlier fast charges (`ChargeCurveProfile`), scaled to the present reading.
+- **Until there is enough history** it fits one decay parameter to the present rate and the car's own time-to-limit.
 
-Confidence is intentionally conservative. It rises with the number of usable observations and falls when day-to-day or charge-interval variability is high. A low-confidence estimate remains visible as an early estimate so the user can understand what data is missing.
+The finish is anchored on the car's own estimate. Times are listed for each ten percent up to the limit, never past it. With no usable reading there is no forecast, and only measured data is shown.
 
-## Signals
+## Battery health
 
-The first release detects:
+Capacity is estimated from the energy taken and the change in level at the end of each charge, and compared with the capacity when new. That comes from the pack named by the VIN, from history, or from what the owner enters in **Settings → Vehicle file**. It is an estimate, not a diagnostic.
 
-- low reported battery while unplugged;
-- recent consumption materially above the prior efficiency baseline;
-- recent price per kWh materially above the preceding thirty days;
-- meaningful price differences between repeatedly used charging locations;
-- stale synchronized drive and charging history.
+## Notable changes
 
-Signals include the detected change and a suggested next check. They should be treated as prompts for investigation, not diagnoses.
+After each successful history sync the app compares recent consumption with the car's earlier baseline, and can send an alert when it is more than 12% higher. It is a prompt to look, not a diagnosis.
 
 ## Notifications
 
-Notification permission is requested only after the user enables the feature. Status alerts are evaluated when Tessalytics refreshes the vehicle. Predicted charging completion is scheduled as a local notification so it can fire after the app closes. Analytical anomaly notifications are deduplicated by a local fingerprint.
-
-All notification preferences and deduplication state remain on the device.
+Permission is requested only after the owner turns notifications on. Low battery, software updates and a finished charge are evaluated when the vehicle refreshes; the expected end of a charge is scheduled locally so it can fire after the app closes. The consumption alert is sent at most once a week. Every identifier carries the server and vehicle. Preferences and deduplication state stay on the device.

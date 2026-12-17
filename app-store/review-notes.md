@@ -9,11 +9,10 @@ has no TeslaMate server and cannot get past onboarding without one.
 
 1. On the first onboarding screen, tap **Explore Demo**. That is the only step.
 2. Tessalytics generates about two months of sample drives, charging sessions,
-   routes, analytics, battery trends, and forecasts on the device.
+   routes, and battery trends on the device.
 3. It needs no TeslaMate server, no Tesla account, no credentials, and no
-   network connection, is labeled as demo data throughout, and never enables
-   vehicle commands.
-4. Status, Activity, Analysis, and Settings are all fully populated.
+   network connection, and is labeled as demo data throughout.
+4. Vehicle, Activity, Insights, and Settings are all fully populated.
 
 Leave demo mode with **Settings → Leave demo** or **Settings → Connect a real
 server**; saved server profiles are preserved.
@@ -37,15 +36,15 @@ Do not commit these values to the repository. Use a sanitized, read-only review 
 3. Enter the review server URL above.
 4. Choose **Bearer token** and enter the review token.
 5. Tap **Test Connection**, then **Save Securely** after all three checks pass.
-6. The Status tab shows current or last-reported vehicle data.
-7. Activity contains drive and charging history; Analysis contains charts, forecasts, and battery estimates.
-8. Settings contains privacy information, software history, notifications, and the optional direct connection.
+6. The Vehicle tab shows current or last-reported vehicle data.
+7. Activity contains drive and charging history; Insights contains the footprint map, battery estimates, cost, and efficiency.
+8. Settings, opened from the gear, contains servers, notifications, privacy information, and software history.
 
 No purchase, subscription, account registration, advertising, or tracking is present.
 
-The optional Owner API connection is not required for the primary TeslaMate features. It accepts a token pair generated outside the app; Tessalytics never requests a Tesla password. If direct controls are reviewed, every command first presents an in-app confirmation and then requires Face ID or the device passcode. The Owner API is unofficial and is clearly labeled optional.
+The app only reads. It never requests a Tesla account and has no vehicle controls.
 
-Tessalytics communicates only with endpoints entered by the reviewer and, when explicitly configured, the unofficial Owner API. Historical data is cached locally for offline use. Credentials are stored in Keychain.
+Tessalytics communicates only with endpoints entered by the reviewer, plus Apple Maps. Historical data is cached locally for offline use. Credentials are stored in Keychain. Approving a web dashboard session asks for Face ID or the passcode.
 
 ## Review contact placeholders
 

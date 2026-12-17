@@ -21,7 +21,7 @@ final class HistoryCoverageTests: XCTestCase {
     }
 
     func testASingleEventIsSingular() {
-        XCTAssertEqual(HistoryCoverage.summary(of: dates([2]), now: now), "1 drive and charge over 2 days.")
+        XCTAssertEqual(HistoryCoverage.summary(of: dates([2]), now: now), "1 drive or charge over 2 days.")
     }
 
     func testAFortnightOfRegularUseNeedsNoNotice() {
@@ -44,40 +44,5 @@ final class HistoryCoverageTests: XCTestCase {
         // Plenty of events, but a degradation trend over two days is noise.
         let dense = Array(repeating: 1.0, count: 20).enumerated().map { Double($0.offset) * 0.1 }
         XCTAssertNotNil(HistoryCoverage.summary(of: dates(dense), now: now))
-    }
-}
-
-final class ExplorableTrendPointTests: XCTestCase {
-    /// The plotted points sit at whole indices; a trend that shares their x
-    /// quantity but not their x values has to land between them.
-    func testATrendIsPlacedBetweenTheReadingsItFallsBetween() {
-        let odometers: [Double] = [1_000, 2_000, 3_000, 4_000]
-        let placed = ExplorableTrendPoint.positioned(
-            [(x: 1_000, y: 10), (x: 2_500, y: 20), (x: 4_000, y: 30)],
-            onto: odometers
-        )
-        XCTAssertEqual(placed.map(\.position), [0, 1.5, 3])
-        XCTAssertEqual(placed.map(\.value), [10, 20, 30])
-    }
-
-    func testPointsOutsideThePlottedRangeAreClampedNotDropped() {
-        let placed = ExplorableTrendPoint.positioned(
-            [(x: 0, y: 1), (x: 9_999, y: 2)],
-            onto: [1_000, 2_000, 3_000]
-        )
-        XCTAssertEqual(placed.map(\.position), [0, 2])
-    }
-
-    func testRepeatedReadingsAtOneValueDoNotDivideByZero() {
-        let placed = ExplorableTrendPoint.positioned(
-            [(x: 2_000, y: 5)],
-            onto: [1_000, 2_000, 2_000, 3_000]
-        )
-        XCTAssertEqual(placed.count, 1)
-        XCTAssertTrue(placed[0].position.isFinite)
-    }
-
-    func testASeriesTooShortToHaveAnIndexSpaceYieldsNothing() {
-        XCTAssertTrue(ExplorableTrendPoint.positioned([(x: 1, y: 1)], onto: [1_000]).isEmpty)
     }
 }

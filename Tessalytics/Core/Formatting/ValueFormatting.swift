@@ -2,7 +2,7 @@ import Foundation
 
 enum ValueFormatting {
     static func number(_ value: Double?, unit: String, digits: Int = 1) -> String {
-        guard let value else { return "Unavailable" }
+        guard let value else { return AppText.string("Unavailable") }
         let formatted = value.formatted(.number.precision(.fractionLength(0...digits)))
         return unit.isEmpty ? formatted : "\(formatted) \(unit)"
     }
@@ -43,15 +43,17 @@ enum ValueFormatting {
     }
 
     static func date(_ date: Date?) -> String {
-        guard let date else { return "Not reported" }
-        return date.formatted(date: .abbreviated, time: .shortened)
+        guard let date else { return AppText.string("Not reported") }
+        return date.appFormatted(date: .abbreviated, time: .shortened)
     }
     static func duration(minutes: Int?) -> String {
-        guard let minutes else { return "Unavailable" }
-        return Duration.seconds(minutes * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated))
+        guard let minutes else { return AppText.string("Unavailable") }
+        return Duration.seconds(minutes * 60).formatted(
+            .units(allowed: [.hours, .minutes], width: .abbreviated).locale(AppText.locale)
+        )
     }
     static func currency(_ value: Double?, code: String = Locale.current.currency?.identifier ?? "USD") -> String {
-        guard let value else { return "No cost configured" }
+        guard let value else { return AppText.string("No cost configured") }
         return value.formatted(.currency(code: code))
     }
 
@@ -60,7 +62,7 @@ enum ValueFormatting {
     /// A lifetime charging total runs to thousands of kWh, and "4,182 kWh" is
     /// harder to read at a glance than "4.18 MWh".
     static func energy(_ kilowattHours: Double?, digits: Int = 1) -> String {
-        guard let kilowattHours else { return "Unavailable" }
+        guard let kilowattHours else { return AppText.string("Unavailable") }
         if abs(kilowattHours) >= 1_000 {
             let megawattHours = kilowattHours / 1_000
             return "\(megawattHours.formatted(.number.precision(.fractionLength(0...2)))) MWh"
@@ -70,7 +72,7 @@ enum ValueFormatting {
 
     /// A 0...1 ratio as a percentage.
     static func percentage(_ ratio: Double?, digits: Int = 1) -> String {
-        guard let ratio else { return "Unavailable" }
+        guard let ratio else { return AppText.string("Unavailable") }
         return ratio.formatted(.percent.precision(.fractionLength(0...digits)))
     }
 
@@ -78,7 +80,7 @@ enum ValueFormatting {
     /// session rather than that the electricity was free. Rendering a column of
     /// "$0.00" tells the owner nothing, so absent pricing says so.
     static func chargeCost(_ value: Double?) -> String {
-        guard let value, value > 0 else { return "No cost data" }
+        guard let value, value > 0 else { return AppText.string("Not recorded") }
         return currency(value)
     }
 
@@ -90,9 +92,9 @@ enum ValueFormatting {
     /// right up to the minute mark, including when nothing is arriving at all.
     static func readingTime(_ date: Date) -> String {
         if Calendar.current.isDateInToday(date) {
-            return date.formatted(date: .omitted, time: .standard)
+            return date.appFormatted(date: .omitted, time: .standard)
         }
-        return date.formatted(date: .abbreviated, time: .standard)
+        return date.appFormatted(date: .abbreviated, time: .standard)
     }
 }
 

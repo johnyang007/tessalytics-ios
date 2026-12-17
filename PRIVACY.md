@@ -4,17 +4,17 @@ Tessalytics is designed around direct, user-controlled connections.
 
 ## Data flow
 
-The app connects directly from the user’s iPhone to the TeslaMateApi server configured by that user and, when the user enables it, Tesla’s Owner API. The Tessalytics project does not operate a relay, account system, analytics service, telemetry endpoint, or cloud backend.
+The app connects directly from the user’s iPhone to the Tessalytics Backend server configured by that user. The Tessalytics project does not operate a relay, account system, analytics service, telemetry endpoint, or cloud backend.
 
 ## Credentials
 
-TeslaMate bearer tokens, HTTP Basic credentials, and optional Owner API access and refresh tokens are stored in Keychain items marked `kSecAttrSynchronizable` with `kSecAttrAccessibleWhenUnlocked`. They are therefore available only while a device is unlocked, and they synchronise through iCloud Keychain to the other devices signed in to the same Apple Account.
+Backend bearer tokens and HTTP Basic credentials are stored in Keychain items marked `kSecAttrSynchronizable` with `kSecAttrAccessibleWhenUnlocked`. They are therefore available only while a device is unlocked, and they synchronise through iCloud Keychain to the other devices signed in to the same Apple Account.
 
 iCloud Keychain is end-to-end encrypted: the keys derive from the user's own devices and passcode, and Apple cannot read the contents. Before version 1.9.6 these items were `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` and did not leave the device; that guarantee has been deliberately traded for synchronisation, so that a user with more than one device does not have to configure each separately. A user who does not want it can turn off iCloud Keychain in iOS Settings, in which case the items remain local to the device.
 
 Credentials are not stored in SwiftData, `UserDefaults`, `Info.plist`, source code, or diagnostics, and are not placed in the app's iCloud key-value store.
 
-Owner API access-token refresh happens directly between the iPhone and Tesla. Tessalytics saves the replacement access and refresh tokens returned by Tesla before continuing. The app does not request or store a Tesla account password.
+The app does not connect to a Tesla account and never asks for a Tesla password or token. Versions before 2.0 could store an Owner API token; 2.0 deletes it, from the device and from iCloud Keychain, the first time it runs.
 
 ## Synchronised data
 
@@ -30,9 +30,11 @@ The app relies on iOS app-container and data-protection safeguards. Removing the
 
 ## Data not collected
 
-Tessalytics contains no advertising, third-party tracking, analytics SDK, or maintainer telemetry. Owner API tokens and vehicle data are not sent to the Tessalytics maintainers.
+Tessalytics contains no advertising, third-party tracking, analytics SDK, or maintainer telemetry. Vehicle data is not sent to the Tessalytics maintainers.
 
-When the optional Owner API connection is enabled, Tessalytics can send user-initiated lock, climate, charging, and trunk commands directly to Tesla. Each command requires an in-app confirmation and successful Face ID or device-passcode authentication. Tessalytics does not automatically wake a sleeping vehicle or send commands in the background.
+The app only reads. It cannot send a command to a vehicle or wake one.
+
+Maps, place names and route pictures come from Apple Maps, which receives the area being shown. Sending a destination to the car uses the system share sheet, and only when the user chooses it.
 
 ## Logs
 

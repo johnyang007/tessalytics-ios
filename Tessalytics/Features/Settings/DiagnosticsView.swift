@@ -23,21 +23,21 @@ struct DiagnosticsView: View {
     }
 
     var body: some View {
-        TessalyticsScreen {
-            List {
-                recordingSection
-                liveStateSection
-                connectionSection
-                logSection
-                exportSection
-                leaveSection
-            }
-            .scrollContentBackground(.hidden)
+        SettingsPage {
+            recordingSection
+            liveStateSection
+            connectionSection
+            logSection
+            exportSection
+            leaveSection
         }
         .navigationTitle("Debug")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $selected) { entry in
-            SettingsSheetContainer { DiagnosticEntryView(entry: entry) }
+            NavigationStack {
+                DiagnosticEntryView(entry: entry)
+                    .toolbar { ToolbarItem(placement: .topBarLeading) { DismissButton() } }
+            }
         }
         .alert(
             "Could not export",
@@ -115,7 +115,6 @@ struct DiagnosticsView: View {
                 LabeledContent("Stream error", value: message)
             }
             LabeledContent("Offline", value: environment.isOffline ? "Yes" : "No")
-            LabeledContent("Owner API", value: environment.statusUsesOwnerAPI ? "In use" : "Not in use")
             LabeledContent("Demo mode", value: environment.isDemoMode ? "Yes" : "No")
             LabeledContent("App", value: Diagnostics.appVersion)
         } header: {
@@ -162,7 +161,7 @@ struct DiagnosticsView: View {
 
             if let exportURL {
                 ShareLink(item: exportURL) {
-                    Label("Share \(exportURL.lastPathComponent)", systemImage: "paperplane.fill")
+                    Label("Share the export", systemImage: "paperplane.fill")
                 }
                 .accessibilityIdentifier("diagnostics-share")
             }
@@ -203,7 +202,7 @@ struct DiagnosticsView: View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: entry.kind.symbol)
                 .font(.caption)
-                .foregroundStyle(entry.kind == .failure ? TessalyticsTheme.warning : TessalyticsTheme.steel)
+                .foregroundStyle(entry.kind == .failure ? Tone.fast.text : DS.textTertiary)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
                 Text(entry.summary)
@@ -237,7 +236,7 @@ struct DiagnosticsView: View {
     }
 
     static func time(_ date: Date) -> String {
-        date.formatted(.dateTime.hour().minute().second())
+        date.formatted(.dateTime.hour().minute().second().locale(AppText.locale))
     }
 
     static func describe(_ coordinate: CoordinateDTO?) -> String {
@@ -253,32 +252,24 @@ struct DiagnosticEntryView: View {
     @State private var didCopy = false
 
     var body: some View {
-        TessalyticsScreen {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(entry.summary)
-                        .font(.headline)
-                    Text("\(entry.date.formatted(.dateTime.hour().minute().second())) · \(entry.kind.rawValue)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    if let detail = entry.detail {
-                        Text(detail)
-                            .font(.system(.caption, design: .monospaced))
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(
-                                TessalyticsTheme.steel.opacity(0.10),
-                                in: .rect(cornerRadius: TessalyticsTheme.compactRadius, style: .continuous)
-                            )
-                    } else {
-                        Text("No detail was recorded for this entry.")
-                            .foregroundStyle(.secondary)
-                    }
+        DetailPage {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(entry.summary).textRole(.title).foregroundStyle(DS.textPrimary)
+                Text("\(DiagnosticsView.time(entry.date)) · \(entry.kind.rawValue)")
+                    .textRole(.caption)
+                    .foregroundStyle(DS.textSecondary)
+                if let detail = entry.detail {
+                    Text(detail)
+                        .font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(12)
+                        .background(DS.surface, in: .rect(cornerRadius: DS.insetRadius, style: .continuous))
+                } else {
+                    Text("No detail was recorded for this entry.").foregroundStyle(DS.textSecondary)
                 }
-                .tessalyticsScreenPadding()
-                .tessalyticsReadableWidth()
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .navigationTitle("Entry")
         .navigationBarTitleDisplayMode(.inline)
