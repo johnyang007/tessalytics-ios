@@ -1,10 +1,10 @@
 name: Tests
 
+# Runs only when started by hand (Actions → Tests → Run workflow), so pushes
+# spend no macOS minutes. The app is not on the store; Build iOS IPA is the
+# only workflow in regular use.
 on:
   workflow_dispatch:
-  pull_request:
-  push:
-    branches: [main, "redesign-*"]
 
 concurrency:
   group: tests-${{ github.ref }}

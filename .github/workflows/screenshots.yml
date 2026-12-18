@@ -1,14 +1,8 @@
 name: Screenshots
 
-# Takes the README and App Store pictures from demo mode. Runs by hand, or on a
-# redesign branch when the capture itself changes.
+# Takes the README and App Store pictures from demo mode. Runs only by hand.
 on:
   workflow_dispatch:
-  push:
-    branches: ["redesign-*"]
-    paths:
-      - TessalyticsUITests/ScreenshotCaptureTests.swift
-      - .github/workflows/screenshots.yml
 
 permissions:
   contents: read

@@ -4,7 +4,7 @@
 
 Tests use sanitized bundled JSON and an injected HTTP transport. They do not require a server.
 
-GitHub Actions runs everything on each pull request, on `main` and on `redesign-*` branches (`.github/workflows/test.yml`):
+GitHub Actions runs everything when started by hand (**Actions → Tests → Run workflow**, `.github/workflows/test.yml`); nothing runs on push or pull request:
 
 1. the checked-in Xcode project matches `project.yml`, regenerated with a pinned XcodeGen;
 2. every string is translated (`python3 scripts/check-localizations.py`);
